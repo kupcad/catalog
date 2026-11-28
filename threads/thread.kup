@@ -20,8 +20,8 @@ def threaded_rod(d, length, pitch: nil, angle: 60, starts: 1, lead_in: true)
   p = pitch || coarse_pitch(d)
   depth = thread_depth(p, angle)
   section = thread_section(d / 2 - depth, d / 2, starts)
-  # `slices:` counts the whole extrusion: 16 a turn keeps the flanks smooth
-  rod = section.helix(length, pitch: p * starts, slices: (length / (p * starts) * 16).ceil + 1)
+  # 16 slices a turn keeps the flanks smooth
+  rod = section.helix(length, pitch: p * starts, slices: 16)
   if !lead_in || length <= p
     return rod
   end
