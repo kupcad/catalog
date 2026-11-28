@@ -1,0 +1,36 @@
+# The fasteners through the catalog's own entry file, as a project imports them: a bolt
+# in its hole, a nut in its trap, and the parts list.
+
+import { hex_bolt, hex_nut, washer, screw_hole, nut_trap, metric_sizes } from "../main.kup"
+
+test("a bolt passes through its clearance hole with room on every side") do
+  plate = cube(x: 20, y: 20, z: 4) - screw_hole("M3", 4).translate(10, 10, 0)
+  # Held a millimetre above the plate, so the nearest distance is the shank's clearance
+  bolt = hex_bolt("M3", 10).translate(10, 10, 5)
+  assert(!plate.intersects?(bolt), "the bolt and the plate overlap")
+  gap = plate.min_gap(bolt, 1)
+  assert(gap > 0.15 && gap < 0.25, "the gap round the shank is #{gap}, not about 0.2")
+end
+
+test("a nut fits its trap, and a washer its bolt") do
+  block = cube(x: 20, y: 20, z: 10) - nut_trap("M3").translate(10, 10, 10 - 2.4)
+  nut = hex_nut("M3").translate(10, 10, 10 - 2.4)
+  assert(!block.intersects?(nut), "the nut and the block overlap")
+  w = washer("M3")
+  assert(w.bbox.size[0] > hex_bolt("M3", 6).bbox.size[0], "a washer is wider than the bolt's head")
+end
+
+test("every size in the table makes a bolt, a nut and a washer") do
+  metric_sizes.each do |size|
+    bolt = hex_bolt(size, 10)
+    assert_near(bolt.bbox.z_min, -10, "#{size}'s length")
+    assert_equal(hex_nut(size).genus, 1, "#{size}'s nut")
+    assert_equal(washer(size).genus, 1, "#{size}'s washer")
+  end
+end
+
+test("the parts are named and weighed for the parts list") do
+  parts = assemble(name: "joint", parts: [hex_bolt("M3", 10), hex_nut("M3"), washer("M3")])
+  assert_equal(parts.bom.length, 3)
+  assert(parts.mass > 0.5 && parts.mass < 3, "an M3 joint weighs #{parts.mass} g")
+end

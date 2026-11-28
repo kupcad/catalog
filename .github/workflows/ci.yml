@@ -1,0 +1,36 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+env:
+  KUPCAD_VERSION: 0.1.14
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the kupcad CLI
+        run: |
+          curl -sSL -o kupcad.tar.gz "https://github.com/kupcad/kupcad/releases/download/v${KUPCAD_VERSION}/kupcad_${KUPCAD_VERSION}_linux_amd64.tar.gz"
+          mkdir -p "$HOME/kupcad" && tar xzf kupcad.tar.gz -C "$HOME/kupcad"
+          echo "$HOME/kupcad" >> "$GITHUB_PATH"
+
+      - name: Check, test and build the examples
+        run: scripts/test.sh
+
+      # Node runs the doc renderer alone: the version .tool-versions names, as kupcad's CI
+      - name: Install Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .tool-versions
+
+      - name: Render the docs from the @doc blocks
+        run: node scripts/doc.mjs

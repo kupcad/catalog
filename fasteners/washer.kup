@@ -1,0 +1,27 @@
+# Washers.
+
+import { tube } from "../shapes/solid.kup"
+import { metric_spec } from "./spec.kup"
+
+STEEL = { color: "#8a8f98", density: 7.85 }
+
+# @doc A plain washer (ISO 7089), lying on z = 0.
+# @param size A metric size, `"M3"`
+# @return A Solid, named `M3 washer`, of steel
+# @example
+#   washer("M3").translate(z: 2)
+def washer(size)
+  s = metric_spec(size)
+  tube(od: s[:washer_od], id: s[:washer_id], h: s[:washer_t])
+    .named("#{size} washer")
+    .material(**STEEL)
+end
+
+export { washer }
+
+test("a washer is the table's ring") do
+  w = washer("M3")
+  assert_near(w.bbox.size[0], 7, tolerance: 0.05)
+  assert_near(w.bbox.size[2], 0.5)
+  assert_equal(w.genus, 1)
+end

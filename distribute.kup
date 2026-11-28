@@ -1,0 +1,41 @@
+# Copies of a shape laid out: in a grid, in a ring.
+
+# @doc Copies of a shape in a grid, the first where the shape is, the rest along +x and +y.
+# @param shape A Solid or a Sketch
+# @param nx How many along x
+# @param ny How many along y
+# @param pitch_x Centre to centre along x
+# @param pitch_y Centre to centre along y, the same as along x when left out
+# @return The copies united, a shape of the same kind
+# @example
+#   grid(cylinder(d: 3.4, h: 10), 4, 2, 20)   # eight holes to cut
+def grid(shape, nx, ny, pitch_x, pitch_y = nil)
+  shape.repeat_linear(nx, x: pitch_x).repeat_linear(ny, y: pitch_y || pitch_x)
+end
+
+# @doc Copies of a shape around the origin: the first `r` along +x, the rest turned evenly
+#   about z, each turned with its place (a bolt circle).
+# @param shape A Solid or a Sketch
+# @param n How many
+# @param r The circle's radius
+# @return The copies united, a shape of the same kind
+# @example
+#   flange - ring_of(cylinder(d: 6.6, h: 10), 6, 40)
+def ring_of(shape, n, r)
+  shape.translate(x: r).repeat_polar(n)
+end
+
+export { grid, ring_of }
+
+test("a grid is nx by ny copies, a pitch apart") do
+  holes = grid(circle(d: 2, segments: 48), 3, 2, 10, 5)
+  assert_near(holes.bbox.size[0], 22, tolerance: 0.05)
+  assert_near(holes.bbox.size[1], 7, tolerance: 0.05)
+  assert_near(holes.area, 6 * Math::PI, tolerance: 0.3)
+end
+
+test("a ring of copies spans twice its radius") do
+  bolts = ring_of(cylinder(d: 2, h: 1, segments: 48), 6, 20)
+  assert_near(bolts.bbox.size[0], 42, tolerance: 0.1)
+  assert_near(bolts.volume, 6 * Math::PI, tolerance: 0.5)
+end

@@ -1,0 +1,101 @@
+# Bolts and screws: each with its head on z = 0 and its shank down -z, so
+# `bolt.translate(z: top)` sets it on a surface. The thread is cosmetic: a plain shank.
+
+import { segments_for } from "../math.kup"
+import { hex_prism, cone } from "../shapes/solid.kup"
+import { metric_spec, metric_value } from "./spec.kup"
+
+STEEL = { color: "#8a8f98", density: 7.85 }
+
+# @doc A hex head bolt (ISO 4017), its head on z = 0, the shank down -z.
+# @param size A metric size, `"M3"`
+# @param length The shank's length under the head
+# @return A Solid, named `M3x10 hex bolt`, of steel
+# @example
+#   hex_bolt("M3", 10).translate(z: plate.bbox.z_max)
+def hex_bolt(size, length)
+  s = metric_spec(size)
+  head = hex_prism(s[:hex_s], s[:hex_k])
+  (head + shank(s, length)).named("#{size}x#{length} hex bolt").material(**STEEL)
+end
+
+# @doc A socket head cap screw (ISO 4762), its head on z = 0, the shank down -z, the
+#   socket a hexagon in the head.
+# @param size A metric size, `"M3"`
+# @param length The shank's length under the head
+# @return A Solid, named `M3x10 socket head screw`, of steel
+# @example
+#   socket_head_screw("M4", 16)
+def socket_head_screw(size, length)
+  s = metric_spec(size)
+  socket = hex_prism(s[:d] * 0.8, s[:socket_k] * 0.6).translate(z: s[:socket_k] * 0.4 + 0.001)
+  head = cylinder(d: s[:socket_dk], h: s[:socket_k], segments: segments_for(s[:socket_dk])) - socket
+  (head + shank(s, length)).named("#{size}x#{length} socket head screw").material(**STEEL)
+end
+
+# @doc A countersunk screw (ISO 10642), the top of its head on z = 0, the head narrowing
+#   down into the shank, which runs down -z; sizes from M3 up.
+# @param size A metric size, `"M3"`
+# @param length Overall, the head included, as a countersunk screw is measured
+# @return A Solid, named `M3x10 countersunk screw`, of steel
+# @example
+#   countersunk_screw("M4", 12)
+def countersunk_screw(size, length)
+  s = metric_spec(size)
+  dk = metric_value(size, :csk_dk)
+  k = metric_value(size, :csk_k)
+  head = cone(d1: s[:d], d2: dk, h: k).translate(z: -k)
+  (head + shank(s, length)).named("#{size}x#{length} countersunk screw").material(**STEEL)
+end
+
+# The plain shank: `length` long down from z = 0, with a small chamfer at its end.
+private def shank(s, length)
+  unless length > 0
+    raise(ArgumentError, "a #{s[:d]} mm screw's length must be greater than zero, got #{length}")
+  end
+  cylinder(d: s[:d], h: length, chamfer: s[:pitch] * 0.5, segments: segments_for(s[:d])).translate(
+    z: -length,
+  )
+end
+
+export { hex_bolt, socket_head_screw, countersunk_screw }
+
+test("a hex bolt's head sits on z = 0 and its shank runs down its length") do
+  b = hex_bolt("M3", 10)
+  assert_near(b.bbox.z_max, 2)
+  assert_near(b.bbox.z_min, -10)
+  assert_near(b.bbox.size[1], 5.5, tolerance: 0.01)
+  assert_equal(b.genus, 0)
+end
+
+test("a socket head screw has its socket in the head") do
+  b = socket_head_screw("M3", 8)
+  assert_near(b.bbox.z_max, 3)
+  assert_near(b.bbox.size[0], 5.5, tolerance: 0.05)
+  assert(b.contains?([0, 0, -4]), "solid along the shank")
+  assert(!b.contains?([0, 0, 2.9]), "open in the socket")
+end
+
+test("a countersunk screw is as long as asked over all, and only from M3") do
+  b = countersunk_screw("M4", 12)
+  assert_near(b.bbox.z_max, 0)
+  assert_near(b.bbox.z_min, -12)
+  assert_near(b.bbox.size[0], 9, tolerance: 0.05)
+  refused = begin
+    countersunk_screw("M2", 6)
+    nil
+  rescue ArgumentError => e
+    e.message
+  end
+  assert_equal(refused, "the table has no csk_dk for M2")
+end
+
+test("a length of zero is refused") do
+  refused = begin
+    hex_bolt("M3", 0)
+    nil
+  rescue ArgumentError => e
+    e.message
+  end
+  assert_equal(refused, "a 3 mm screw's length must be greater than zero, got 0")
+end

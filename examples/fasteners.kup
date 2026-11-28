@@ -1,0 +1,39 @@
+# @title Catalog: fasteners
+# @description A plate drilled for the catalog's screws, with the screws in place: a hex
+#   bolt through a clearance hole with its nut trapped, a socket head screw in a
+#   counterbore, a countersunk screw in its countersink, and a boss for a heat-set insert
+
+import { hex_bolt, hex_nut, washer, socket_head_screw, countersunk_screw } from "../main.kup"
+import { screw_hole, nut_trap, counterbore, countersink, insert_pocket, grid } from "../main.kup"
+
+thickness = param(
+  :thickness,
+  default: 6,
+  validate: { min: 4, max: 12 },
+  unit: "mm",
+  title: "Plate thickness",
+)
+
+plate = cube(x: 60, y: 20, z: thickness)
+top = thickness
+
+# Four fastenings along the plate, 15 mm apart
+at = ->(i) { [7.5 + 15 * i, 10, top] }
+
+plate = plate - screw_hole("M3", thickness).translate(at.call(0)[0], 10, 0)
+plate = plate - nut_trap("M3").translate(at.call(0)[0], 10, 0)
+plate = plate - counterbore("M3", thickness).translate(*at.call(1))
+plate = plate - countersink("M4", thickness).translate(*at.call(2))
+boss = cylinder(d: 8, h: 6).translate(at.call(3)[0], 10, top)
+plate = plate + boss - insert_pocket("M3").translate(at.call(3)[0], 10, top + 6)
+
+parts = [
+  plate.named("plate").material(color: "#3a7ca5"),
+  hex_bolt("M3", 10).translate(at.call(0)[0], 10, top + 0.5),
+  washer("M3").translate(at.call(0)[0], 10, top),
+  hex_nut("M3").translate(at.call(0)[0], 10, 0),
+  socket_head_screw("M3", 10).translate(at.call(1)[0], 10, top - 3),
+  countersunk_screw("M4", 12).translate(*at.call(2)),
+]
+
+assemble(name: "fasteners", parts: parts)

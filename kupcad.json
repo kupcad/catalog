@@ -1,0 +1,7 @@
+{
+  "name": "catalog",
+  "version": "0.1.0",
+  "description": "KupCAD's catalog of parts and helpers: fasteners, shapes, patterns",
+  "license": "MIT",
+  "dependencies": {}
+}

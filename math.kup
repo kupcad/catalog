@@ -1,0 +1,72 @@
+# Numbers the parts share: interpolation, and the hexagon's two widths.
+
+# @doc The value a fraction of the way from `a` to `b`: 0 is `a`, 1 is `b`.
+# @param a The start
+# @param b The end
+# @param t How far along, usually 0 to 1
+# @return A Number
+# @example
+#   lerp(0, 10, 0.25)   # 2.5
+def lerp(a, b, t)
+  a + (b - a) * t
+end
+
+# @doc `x` carried from one range to another, as a sensor reading becomes a position.
+# @param x The value in the first range
+# @param in_lo The first range's start
+# @param in_hi The first range's end
+# @param out_lo The second range's start
+# @param out_hi The second range's end
+# @return A Number
+# @example
+#   map_range(5, 0, 10, 0, 100)   # 50
+def map_range(x, in_lo, in_hi, out_lo, out_hi)
+  lerp(out_lo, out_hi, (x - in_lo) / (in_hi - in_lo))
+end
+
+# @doc A hexagon's width corner to corner from its width across the flats, as a nut's
+#   size is given across the flats and `cylinder(sides: 6)` takes its corner diameter.
+# @param across_flats The width between two parallel sides
+# @return A Number, `across_flats / cos(30°)`
+# @example
+#   across_corners(5.5)   # 6.35, an M3 nut's
+def across_corners(across_flats)
+  across_flats / Math.cosd(30)
+end
+
+# @doc How many segments draw a circle of diameter `d` with a chord error under 0.02 mm,
+#   at least 24: the catalog's round features (a hole, a shank, a bore) are drawn with it
+#   whatever the script's resolution, since a hole drawn as a coarse polygon is undersized
+#   and the part doesn't fit.
+# @param d The circle's diameter
+# @return A whole Number, 24 to 128
+# @example
+#   cylinder(d: 3.4, h: 10, segments: segments_for(3.4))
+def segments_for(d)
+  r = [d / 2, 0.05].max
+  exact = Math::PI / Math.acos([1 - 0.02 / r, -1].max)
+  exact.ceil.clamp(24, 128)
+end
+
+export { lerp, map_range, across_corners, segments_for }
+
+test("lerp and map_range run through their ranges") do
+  assert_equal(lerp(0, 10, 0.25), 2.5)
+  assert_equal(lerp(10, 0, 1), 0)
+  assert_equal(map_range(5, 0, 10, 0, 100), 50)
+  assert_near(map_range(1, 0, 4, 10, 20), 12.5)
+end
+
+test("across_corners is the flats over cos 30") do
+  assert_near(across_corners(5.5), 6.3509, tolerance: 0.001)
+end
+
+test("segments_for grows with the diameter, within its bounds") do
+  assert_equal(segments_for(1), 24)
+  assert_equal(segments_for(3.4), 24)
+  assert_equal(segments_for(10), 36)
+  assert_equal(segments_for(500), 128)
+  # The chord error it gives a 10 mm circle is under 0.02 mm
+  n = segments_for(10)
+  assert(5 * (1 - Math.cosd(180 / n)) < 0.02, "the chord error")
+end

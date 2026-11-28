@@ -1,0 +1,14 @@
+{
+  "lint": {
+    "nonpositive-size": "error",
+    "unused-variable": "error",
+    "unreachable-code": "error",
+    "self-subtraction": "error",
+    "param-order": "error",
+    "unused-param": "error",
+    "unknown-keyword": "error",
+    "segments-as-sides": "error",
+    "brep-unsupported": "error",
+    "shape-mismatch": "error"
+  }
+}

@@ -1,0 +1,52 @@
+# Nuts, and the pocket a nut is trapped in.
+
+import { segments_for } from "../math.kup"
+import { hex_prism } from "../shapes/solid.kup"
+import { metric_spec } from "./spec.kup"
+
+STEEL = { color: "#8a8f98", density: 7.85 }
+
+# @doc A hex nut (ISO 4032), standing on z = 0, a corner on +x, its hole a plain bore.
+# @param size A metric size, `"M3"`
+# @return A Solid, named `M3 hex nut`, of steel
+# @example
+#   hex_nut("M3").translate(z: -2.4)
+def hex_nut(size)
+  s = metric_spec(size)
+  body = hex_prism(s[:nut_s], s[:nut_m]) - cylinder(
+    d: s[:d],
+    h: s[:nut_m] + 2,
+    segments: segments_for(s[:d]),
+  ).translate(z: -1)
+  body.named("#{size} hex nut").material(**STEEL)
+end
+
+# @doc The pocket a hex nut is pressed or slid into, to subtract: a hexagonal hole from
+#   z = 0 up to `depth`, a corner on +x, open at the top (it reaches 1 mm past the depth).
+# @param size A metric size, `"M3"`
+# @param depth How deep the pocket is, the nut's height when left out
+# @param tolerance Added to the nut's width across the flats, for the fit
+# @return A Solid, to subtract
+# @example
+#   block - nut_trap("M3", tolerance: 0.2).translate(z: block.bbox.z_max - 2.4)
+def nut_trap(size, depth: nil, tolerance: 0.2)
+  s = metric_spec(size)
+  hex_prism(s[:nut_s] + tolerance, (depth || s[:nut_m]) + 1)
+end
+
+export { hex_nut, nut_trap }
+
+test("a nut is as wide and high as the table says, with its hole through") do
+  n = hex_nut("M3")
+  assert_near(n.bbox.size[1], 5.5, tolerance: 0.01)
+  assert_near(n.bbox.size[2], 2.4)
+  assert_equal(n.genus, 1)
+end
+
+test("a nut trap is wider than its nut by the tolerance and open at the top") do
+  t = nut_trap("M3", tolerance: 0.2)
+  assert_near(t.bbox.size[1], 5.7, tolerance: 0.01)
+  assert_near(t.bbox.z_min, 0)
+  assert_near(t.bbox.z_max, 3.4)
+  assert_near(nut_trap("M3", depth: 5).bbox.z_max, 6)
+end

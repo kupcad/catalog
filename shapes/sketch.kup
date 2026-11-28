@@ -1,0 +1,83 @@
+# 2D outlines the parts are built from, each on the XY plane at the origin.
+
+import { across_corners, segments_for } from "../math.kup"
+
+# @doc A rectangle with rounded corners, its corner at the origin.
+# @param x The width
+# @param y The height
+# @param r The corners' radius, at most half the shorter side
+# @return A Sketch
+# @example
+#   rounded_rect(20, 10, r: 2).extrude(3)
+def rounded_rect(x, y, r: 1)
+  square(x, y, round_r: r)
+end
+
+# @doc A slot: a rectangle with round ends (a stadium), along x, centred at the origin.
+# @param length End to end, the round ends included
+# @param width Across, the ends' diameter
+# @return A Sketch
+# @example
+#   plate - slot(12, 4).extrude(10)
+def slot(length, width)
+  if length < width
+    raise(ArgumentError, "slot: the length must be at least the width, got #{length} and #{width}")
+  end
+  body = square(length - width, width, center: true)
+  ends = circle(d: width, segments: segments_for(width)).translate(x: (length - width) / 2)
+  body + ends + ends.mirror(1, 0)
+end
+
+# @doc A ring: a disc with a round hole, centred at the origin.
+# @param od The outer diameter
+# @param id The hole's diameter
+# @return A Sketch
+# @example
+#   ring(od: 12, id: 6.4).extrude(1.6)   # an M6 washer's outline
+def ring(od:, id:)
+  if id >= od
+    raise(
+      ArgumentError,
+      "ring: the hole must be smaller than the outside, got id #{id} and od #{od}",
+    )
+  end
+  circle(d: od, segments: segments_for(od)) - circle(d: id, segments: segments_for(id))
+end
+
+# @doc A regular hexagon by its width across the flats, centred at the origin, two sides
+#   parallel to y (a corner on +x), as a nut is measured.
+# @param across_flats The width between two parallel sides
+# @return A Sketch
+# @example
+#   hexagon(5.5).extrude(2.4)   # an M3 nut's outline
+def hexagon(across_flats)
+  circle(d: across_corners(across_flats), sides: 6)
+end
+
+export { rounded_rect, slot, ring, hexagon }
+
+test("a slot is a rectangle with round ends") do
+  s = slot(12, 4)
+  assert_near(s.bbox.size[0], 12, tolerance: 0.05)
+  assert_near(s.bbox.size[1], 4, tolerance: 0.05)
+  assert_near(s.area, 8 * 4 + Math::PI * 4, tolerance: 0.5)
+end
+
+test("a slot shorter than it is wide is refused") do
+  refused = begin
+    slot(3, 4)
+    false
+  rescue ArgumentError => e
+    e.message
+  end
+  assert_equal(refused, "slot: the length must be at least the width, got 3 and 4")
+end
+
+test("a ring's area is the two discs' difference") do
+  assert_near(ring(od: 12, id: 6).area, Math::PI * (36 - 9), tolerance: 1)
+end
+
+test("a hexagon is as wide across the flats as asked") do
+  assert_near(hexagon(5.5).bbox.size[1], 5.5, tolerance: 0.001)
+  assert_near(hexagon(5.5).bbox.size[0], across_corners(5.5), tolerance: 0.001)
+end

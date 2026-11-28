@@ -1,0 +1,70 @@
+# Solids the parts are built from: each stands on z = 0, its axis on +z, centred on it.
+
+import { segments_for } from "../math.kup"
+import { hexagon } from "./sketch.kup"
+
+# @doc A tube: a cylinder with a round bore, standing on z = 0.
+# @param od The outer diameter
+# @param id The bore's diameter
+# @param h The height
+# @return A Solid
+# @example
+#   tube(od: 12, id: 6.4, h: 1.6)
+def tube(od:, id:, h:)
+  if id >= od
+    raise(
+      ArgumentError,
+      "tube: the bore must be smaller than the outside, got id #{id} and od #{od}",
+    )
+  end
+  cylinder(d: od, h: h, segments: segments_for(od)) - cylinder(
+    d: id,
+    h: h + 2,
+    segments: segments_for(id),
+  ).translate(z: -1)
+end
+
+# @doc A hexagonal prism by its width across the flats, standing on z = 0, a corner on +x.
+# @param across_flats The width between two parallel sides
+# @param h The height
+# @return A Solid
+# @example
+#   hex_prism(5.5, 2.4)   # an M3 nut's body
+def hex_prism(across_flats, h)
+  hexagon(across_flats).extrude(h)
+end
+
+# @doc A cone, or a frustum: round at both ends, standing on z = 0.
+# @param d1 The diameter at the bottom
+# @param d2 The diameter at the top, 0 for a point
+# @param h The height
+# @return A Solid
+# @example
+#   cone(d1: 8, d2: 4, h: 2)   # a countersink's shape
+def cone(d1:, d2:, h:)
+  segments = segments_for([d1, d2].max)
+  if d2 > 0
+    return cylinder(d1: d1, d2: d2, h: h, segments: segments)
+  end
+  cylinder(d1: d1, d2: 0.0001, h: h, segments: segments)
+end
+
+export { tube, hex_prism, cone }
+
+test("a tube is as tall as asked, open through") do
+  t = tube(od: 12, id: 6, h: 2)
+  assert_equal(t.genus, 1)
+  assert_near(t.bbox.size[2], 2)
+  assert_near(t.volume, Math::PI * (36 - 9) * 2, tolerance: 2)
+end
+
+test("a hex prism is as wide across the flats as asked") do
+  p = hex_prism(5.5, 2.4)
+  assert_near(p.bbox.size[1], 5.5, tolerance: 0.001)
+  assert_near(p.bbox.size[2], 2.4)
+end
+
+test("a cone narrows to its top, and to a point") do
+  assert_near(cone(d1: 8, d2: 4, h: 2).volume, Math::PI * 2 / 3 * (16 + 8 + 4), tolerance: 2)
+  assert_near(cone(d1: 8, d2: 0, h: 4).volume, Math::PI * 16 * 4 / 3, tolerance: 2)
+end

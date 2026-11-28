@@ -1,0 +1,127 @@
+# Holes to subtract, each along z: a through hole stands on z = 0 and reaches 1 mm past
+# both ends, a blind one from z = 0 down and 1 mm above, so a difference never leaves a skin.
+
+import { segments_for } from "../math.kup"
+import { cone } from "../shapes/solid.kup"
+import { metric_spec, metric_value } from "./spec.kup"
+
+# @doc A clearance hole for a screw, through a part `depth` thick: from z = 0 up, 1 mm
+#   past both ends.
+# @param size A metric size, `"M3"`
+# @param depth The part's thickness where the hole goes
+# @param fit `:normal` (the default), `:close` or `:loose`, ISO 273's series
+# @return A Solid, to subtract
+# @example
+#   plate - screw_hole("M3", 4).translate(10, 10, 0)
+def screw_hole(size, depth, fit: :normal)
+  s = metric_spec(size)
+  unless [:close, :normal, :loose].include?(fit)
+    raise(ArgumentError, "screw_hole fit must be :close, :normal or :loose, got #{fit.inspect}")
+  end
+  cylinder(d: s[fit], h: depth + 2, segments: segments_for(s[fit])).translate(z: -1)
+end
+
+# @doc A hole to tap a thread into: the tap drill's diameter, `depth` deep from z = 0 down,
+#   open at the top.
+# @param size A metric size, `"M3"`
+# @param depth How deep, from the surface
+# @return A Solid, to subtract
+# @example
+#   boss - tap_hole("M3", 8).translate(z: boss.bbox.z_max)
+def tap_hole(size, depth)
+  blind(metric_spec(size)[:tap], depth)
+end
+
+# @doc A clearance hole with a counterbore for a socket head cap screw's head, through a
+#   part `depth` thick, the counterbore open at the top (z = 0 is the surface, the hole
+#   runs down).
+# @param size A metric size, `"M3"`
+# @param depth The part's thickness
+# @param head_depth How deep the counterbore is, the head's height when left out
+# @param fit The clearance hole's series, as `screw_hole`
+# @return A Solid, to subtract
+# @example
+#   plate - counterbore("M3", 6).translate(10, 10, plate.bbox.z_max)
+def counterbore(size, depth, head_depth: nil, fit: :normal)
+  s = metric_spec(size)
+  through = screw_hole(size, depth, fit: fit).translate(z: -depth)
+  pocket = blind(s[:socket_dk] + 0.4, head_depth || s[:socket_k])
+  through + pocket
+end
+
+# @doc A clearance hole with a countersink for a countersunk screw's head, through a part
+#   `depth` thick, the countersink open at the top (z = 0 is the surface, the hole runs
+#   down); sizes from M3 up.
+# @param size A metric size, `"M3"`
+# @param depth The part's thickness
+# @param fit The clearance hole's series, as `screw_hole`
+# @return A Solid, to subtract
+# @example
+#   plate - countersink("M3", 4).translate(10, 10, plate.bbox.z_max)
+def countersink(size, depth, fit: :normal)
+  s = metric_spec(size)
+  dk = metric_value(size, :csk_dk) + 0.4
+  k = metric_value(size, :csk_k)
+  through = screw_hole(size, depth, fit: fit).translate(z: -depth)
+  sink = cone(d1: s[fit], d2: dk + 2 * (dk - s[fit]) / k, h: k + 1).translate(z: -k)
+  through + sink
+end
+
+# @doc The hole a heat-set brass insert is melted into, from z = 0 down, open at the top;
+#   sizes up to M6.
+# @param size A metric size, `"M3"`
+# @param depth How deep, the insert's length plus 1 mm when left out
+# @return A Solid, to subtract
+# @example
+#   boss - insert_pocket("M3").translate(z: boss.bbox.z_max)
+def insert_pocket(size, depth: nil)
+  blind(metric_value(size, :insert_d), depth || metric_value(size, :insert_l) + 1)
+end
+
+# A blind hole `depth` deep from z = 0 down, reaching 1 mm above.
+private def blind(d, depth)
+  unless depth > 0
+    raise(ArgumentError, "a hole's depth must be greater than zero, got #{depth}")
+  end
+  cylinder(d: d, h: depth + 1, segments: segments_for(d)).translate(z: -depth)
+end
+
+export { screw_hole, tap_hole, counterbore, countersink, insert_pocket }
+
+test("a screw hole is the fit's diameter and runs 1 mm past both faces") do
+  h = screw_hole("M3", 4)
+  assert_near(h.bbox.size[0], 3.4, tolerance: 0.05)
+  assert_near(h.bbox.z_min, -1)
+  assert_near(h.bbox.z_max, 5)
+  assert_near(screw_hole("M3", 4, fit: :loose).bbox.size[0], 3.6, tolerance: 0.05)
+  refused = begin
+    screw_hole("M3", 4, fit: :tight)
+    nil
+  rescue ArgumentError => e
+    e.message
+  end
+  assert_equal(refused, "screw_hole fit must be :close, :normal or :loose, got :tight")
+end
+
+test("a tap hole and an insert pocket run down from the surface, open above it") do
+  t = tap_hole("M3", 8)
+  assert_near(t.bbox.size[0], 2.5, tolerance: 0.05)
+  assert_near(t.bbox.z_min, -8)
+  assert_near(t.bbox.z_max, 1)
+  p = insert_pocket("M3")
+  assert_near(p.bbox.size[0], 4, tolerance: 0.05)
+  assert_near(p.bbox.z_min, -6.7)
+end
+
+test("a counterbore and a countersink cut through a plate and take the head") do
+  plate = cube(x: 20, y: 20, z: 6)
+  bored = plate - counterbore("M3", 6).translate(10, 10, 6)
+  assert_equal(bored.genus, 1)
+  assert(!bored.contains?([10, 10, 5]), "the head's pocket")
+  assert(!bored.contains?([12, 10, 5]), "the pocket is the head's width")
+  assert(bored.contains?([12, 10, 1]), "the hole below it is the shank's")
+  sunk = plate - countersink("M4", 6).translate(10, 10, 6)
+  assert_equal(sunk.genus, 1)
+  assert(!sunk.contains?([14, 10, 5.9]), "the countersink's mouth is the head's width")
+  assert(sunk.contains?([14, 10, 3]), "and it narrows to the hole")
+end
