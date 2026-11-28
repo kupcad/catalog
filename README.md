@@ -1,8 +1,7 @@
 # The KupCAD catalog
 
 Parts and helpers for [KupCAD](https://github.com/kupcad/kupcad) scripts: metric fasteners
-and the holes they go in, outlines and solids to build from, and patterns to lay copies out.
-What OpenSCAD's BOSL is to OpenSCAD.
+and the holes they go in, outlines and solids to build from, and patterns to lay copies out
 
 ```sh
 kupcad pkg add catalog=github.com/kupcad/catalog@^0.1
