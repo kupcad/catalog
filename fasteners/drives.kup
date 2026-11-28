@@ -1,0 +1,76 @@
+# Drive recesses, to subtract from a screw head: a hexagon, or a Torx hexalobe. Each runs
+# from z = 0 down `depth`, open at the top (1 mm above), centred on the axis.
+
+import { segments_for } from "../math.kup"
+import { hex_prism } from "../shapes/solid.kup"
+
+# Torx sizes (ISO 10664): the point to point diameter A, and the inner diameter B
+TORX = {
+  "T6" => [1.75, 1.27],
+  "T8" => [2.4, 1.75],
+  "T10" => [2.8, 2.05],
+  "T15" => [3.35, 2.4],
+  "T20" => [3.95, 2.85],
+  "T25" => [4.5, 3.25],
+  "T30" => [5.6, 4.05],
+  "T40" => [6.75, 4.85],
+}
+
+# @doc A hex recess (a hex key's socket), to subtract from a head: from z = 0 down `depth`,
+#   open above, a corner on +x.
+# @param across_flats The key size
+# @param depth How deep
+# @return A Solid, to subtract
+# @example
+#   head - hex_recess(2.5, 2).translate(z: head.bbox.z_max)
+def hex_recess(across_flats, depth)
+  hex_prism(across_flats, depth + 1).translate(z: -depth)
+end
+
+# @doc A Torx recess (hexalobular, ISO 10664), to subtract from a head: from z = 0 down
+#   `depth`, open above. Drawn from the standard's two diameters with round lobes, close
+#   enough for a printed head a Torx driver turns.
+# @param size `"T6"` to `"T40"`
+# @param depth How deep
+# @return A Solid, to subtract
+# @example
+#   head - torx_recess("T10", 2).translate(z: head.bbox.z_max)
+def torx_recess(size, depth)
+  dims = TORX[size]
+  if dims.nil?
+    raise(ArgumentError, "unknown Torx size #{size.inspect}; the sizes: #{TORX.keys.join(", ")}")
+  end
+  a = dims[0]
+  b = dims[1]
+  lobe_d = (a - b) / 2 * 1.4
+  lobe_r_at = a / 2 - lobe_d / 2
+  lobes = circle(d: lobe_d, segments: 24).translate(x: lobe_r_at).repeat_polar(6)
+  core = circle(d: b, segments: segments_for(b))
+  valleys = circle(d: lobe_d * 0.9, segments: 24)
+    .translate(x: b / 2 + lobe_d * 0.45 * 0.9)
+    .rotate(30)
+    .repeat_polar(6)
+  (core + lobes - valleys).extrude(depth + 1).translate(z: -depth)
+end
+
+export { hex_recess, torx_recess, TORX }
+
+test("a hex recess is the key's width and a Torx one the standard's") do
+  h = hex_recess(2.5, 2)
+  assert_near(h.bbox.size[1], 2.5, tolerance: 0.01)
+  assert_near(h.bbox.min[2], -2)
+  assert_near(h.bbox.max[2], 1)
+  t = torx_recess("T10", 2)
+  assert_near(t.bbox.size[0], 2.8, tolerance: 0.1)
+  assert(t.volume < Math::PI * 1.4 * 1.4 * 3, "lobed, not a full circle")
+  refused = begin
+    torx_recess("T99", 1)
+    nil
+  rescue ArgumentError => e
+    e.message
+  end
+  assert_equal(
+    refused,
+    "unknown Torx size \"T99\"; the sizes: T6, T8, T10, T15, T20, T25, T30, T40",
+  )
+end

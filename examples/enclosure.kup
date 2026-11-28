@@ -1,0 +1,22 @@
+# @title Catalog: enclosure
+# @description A project box carrying a Raspberry Pi on standoffs with a cell holder beside
+#   it, its lid above, and the panels of a finger-joint box laid out to cut
+
+import { project_box, board_standoffs, board_outline, battery_holder, finger_joint_box } from "../main.kup"
+
+parts = project_box(120, 80, 40)
+box = parts[:box] + board_standoffs("raspberry_pi", 6).translate(10, 12, 2)
+pi = board_outline("raspberry_pi")
+  .extrude(1.6)
+  .translate(10, 12, 8)
+  .named("raspberry pi")
+  .material(color: "#2e7d32")
+holder = battery_holder("18650").translate(12, 60, 2)
+panels = finger_joint_box(60, 40, 30, 3).map { |p| p.extrude(3) }
+
+assemble(
+  name: "enclosure",
+  parts: [box, pi, holder, parts[:lid].translate(0, 0, 60)] + panels.map { |p|
+    p.translate(0, -60, 0)
+  },
+)

@@ -1,0 +1,8 @@
+{
+  "NEMA8":  {"width": 20.3, "length": 30, "plinth_d": 15,   "plinth_h": 1.5, "shaft_d": 4,    "shaft_l": 10, "screw_spacing": 15.4, "screw": "M2",   "corner": 2.5},
+  "NEMA11": {"width": 28.2, "length": 32, "plinth_d": 22,   "plinth_h": 2,   "shaft_d": 5,    "shaft_l": 20, "screw_spacing": 23,   "screw": "M2.5", "corner": 3},
+  "NEMA14": {"width": 35.2, "length": 28, "plinth_d": 22,   "plinth_h": 2,   "shaft_d": 5,    "shaft_l": 20, "screw_spacing": 26,   "screw": "M3",   "corner": 4.5},
+  "NEMA17": {"width": 42.3, "length": 40, "plinth_d": 22,   "plinth_h": 2,   "shaft_d": 5,    "shaft_l": 24, "screw_spacing": 31,   "screw": "M3",   "corner": 5},
+  "NEMA23": {"width": 56.4, "length": 56, "plinth_d": 38.1, "plinth_h": 1.6, "shaft_d": 6.35, "shaft_l": 20, "screw_spacing": 47.1, "screw": "M5",   "corner": 6},
+  "NEMA34": {"width": 86,   "length": 80, "plinth_d": 73,   "plinth_h": 2,   "shaft_d": 14,   "shaft_l": 37, "screw_spacing": 69.6, "screw": "M8",   "corner": 8}
+}

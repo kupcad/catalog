@@ -1,0 +1,95 @@
+# Hinges: a knuckle hinge of two leaves that prints in place, and the slit pattern of a
+# living hinge.
+
+import { segments_for } from "../math.kup"
+
+# @doc A knuckle hinge of two leaves, printed in place: the axis along x from the origin,
+#   the knuckles standing on z = 0, leaf A's plate to -y and leaf B's to +y, both on z = 0.
+#   Leaf A carries the pin through every knuckle; leaf B's knuckles turn on it with the
+#   clearance round them.
+# @param length Along the axis
+# @param knuckles How many, odd so the leaves share the ends evenly
+# @param d The knuckles' diameter
+# @param pin_d The pin's diameter
+# @param leaf The leaves' thickness
+# @param leaf_w How far each leaf reaches from the axis
+# @param clearance Between the knuckles, and round the pin
+# @return An Array of two Solids, named `hinge leaf A` and `hinge leaf B`
+# @example
+#   a, b = knuckle_hinge(30)
+def knuckle_hinge(length, knuckles: 5, d: 6, pin_d: 2, leaf: 2, leaf_w: 10, clearance: 0.3)
+  if knuckles < 2
+    raise(ArgumentError, "a hinge needs at least 2 knuckles, got #{knuckles}")
+  end
+  pitch = length / knuckles
+  along = cylinder(d: d, h: pitch - clearance, segments: segments_for(d)).rotate(0, 90, 0)
+  pin = cylinder(d: pin_d, h: length, segments: 24).rotate(0, 90, 0).translate(z: d / 2)
+  parts = [0, 1].map do |side|
+    plate_y = side == 0 ? -leaf_w : d / 2
+    plate = cube(x: length, y: leaf_w - d / 2, z: leaf).translate(0, plate_y, 0)
+    knuckle_set = (0...knuckles).to_a.filter { |i| i % 2 == side }
+      .map { |i| along.translate(i * pitch + clearance / 2, 0, d / 2) }
+    body = knuckle_set.reduce(plate) { |all, k| all + k }
+    # The gap from the plate to the knuckles, so the other leaf's knuckles turn past it
+    body = body - cube(x: length, y: d / 2 + clearance, z: leaf + 0.01).translate(
+      0,
+      side == 0 ? -d / 2 - clearance : 0,
+      0,
+    ) + knuckle_set.reduce { |all, k| all + k }
+    body
+  end
+  a = (parts[0] + pin).named("hinge leaf A")
+  b = (parts[1] - cylinder(d: pin_d + 2 * clearance, h: length + 2, segments: 24)
+    .rotate(0, 90, 0)
+    .translate(-1, 0, d / 2)).named("hinge leaf B")
+  [a, b]
+end
+
+# @doc The slits of a living hinge, to subtract from a plate: a band `width` wide along x,
+#   `length` long along y, of slits parallel to the fold (along y) in columns, each column's
+#   slits offset half a period from the next, from z = 0 up through `thickness`, 1 mm past
+#   both faces. Centred on the origin.
+# @param length Along the fold
+# @param width Across the band
+# @param thickness The plate's thickness
+# @param slit The slits' width, the cut
+# @param segment A slit's length
+# @param gap The bridge between two slits in a column
+# @param spacing Between two columns, centre to centre
+# @return A Solid, to subtract
+# @example
+#   plate - living_hinge(40, 12, 1.5).translate(30, 20, 0)
+def living_hinge(length, width, thickness, slit: 0.6, segment: 8, gap: 2, spacing: 2)
+  period = segment + gap
+  columns = (width / spacing).floor
+  rows = (length / period).ceil + 1
+  one = square(slit, segment, center: true)
+  column = one.translate(0, -length / 2).repeat_linear(rows, y: period)
+  cuts = (0...columns).map do |c|
+    x = -width / 2 + spacing / 2 + c * spacing
+    column.translate(x, c.even? ? 0 : period / 2)
+  end
+  band = cuts.reduce { |all, c| all + c } & square(width, length, center: true)
+  band.extrude(thickness + 2).translate(z: -1)
+end
+
+export { knuckle_hinge, living_hinge }
+
+test("a knuckle hinge's leaves turn past each other and the pin runs through") do
+  a, b = knuckle_hinge(30)
+  assert(!a.intersects?(b), "the leaves clear each other")
+  assert_near(a.bbox.size[0], 30, tolerance: 0.01)
+  assert_near(a.bbox.max[2], 6, tolerance: 0.01)
+  assert(a.contains?([15, 0, 3]), "the pin in leaf A")
+  assert(!b.contains?([15, 0, 3]), "the pin's hole in leaf B")
+  assert_equal(a.bom.length, 1)
+end
+
+test("a living hinge's slits stay within their band and cut through") do
+  cuts = living_hinge(40, 12, 1.5)
+  assert(cuts.bbox.size[0] <= 12.01 && cuts.bbox.size[1] <= 40.01, "within the band")
+  assert_near(cuts.bbox.min[2], -1)
+  assert_near(cuts.bbox.max[2], 2.5)
+  plate = cube(x: 60, y: 40, z: 1.5, center: true) - cuts
+  assert(plate.genus > 10, "many slits")
+end

@@ -1,0 +1,165 @@
+# Threads, drawn as a twisted extrusion: the rod's cross section is a cam, its radius rising
+# from the root to the crest and back once per start as it goes round, and twisted one pitch
+# per turn it is the helix. An ISO metric thread has 60° flanks with the crest cut off at an
+# eighth of the pitch and the root at a quarter; a trapezoidal one 30° flanks (`angle: 30`).
+
+import { segments_for } from "../math.kup"
+
+# @doc A threaded rod standing on z = 0: a cosmetic-to-real external thread, ISO metric
+#   by default.
+# @param d The major diameter
+# @param length Along z
+# @param pitch The thread's pitch; ISO's coarse pitch for the diameter when left out
+# @param angle The flank angle between the two flanks, 60 for ISO, 30 for trapezoidal
+# @param starts How many thread starts, 1 for a plain thread
+# @param lead_in Whether the thread tapers in over its last pitch at the top, to start a nut
+# @return A Solid
+# @example
+#   threaded_rod(8, 30)
+def threaded_rod(d, length, pitch: nil, angle: 60, starts: 1, lead_in: true)
+  p = pitch || coarse_pitch(d)
+  depth = thread_depth(p, angle)
+  section = thread_section(d / 2 - depth, d / 2, starts)
+  # `slices:` counts the whole extrusion: 16 a turn keeps the flanks smooth
+  rod = section.helix(length, pitch: p * starts, slices: (length / (p * starts) * 16).ceil + 1)
+  if !lead_in || length <= p
+    return rod
+  end
+  # Tapered in over the last pitch at the top, so a nut starts
+  body = cylinder(d: d + 1, h: length - p + 0.001, sides: 8)
+  taper = cylinder(d1: d + 0.01, d2: d - 2 * depth, h: p, segments: segments_for(d)).translate(
+    z: length - p,
+  )
+  rod & (body + taper)
+end
+
+# @doc The hole a threaded rod screws into, to subtract: an internal thread, from z = 0 up
+#   through `depth`, 1 mm past both ends, with `tolerance` added to the diameter.
+# @param d The major diameter of the rod it takes
+# @param depth How deep
+# @param pitch The pitch, ISO's coarse one when left out
+# @param angle The flank angle, as `threaded_rod`
+# @param tolerance Added to the diameter, for the fit of a printed thread
+# @return A Solid, to subtract
+# @example
+#   block - threaded_hole(8, 20).translate(10, 10, 0)
+def threaded_hole(d, depth, pitch: nil, angle: 60, tolerance: 0.4)
+  p = pitch || coarse_pitch(d)
+  # A whole pitch below the surface, so its ridges stay in phase with a rod's at z = 0
+  threaded_rod(d + tolerance, depth + 2 * p, pitch: p, angle: angle, lead_in: false).translate(
+    z: -p,
+  )
+end
+
+# @doc A hex nut with an internal thread, standing on z = 0.
+# @param d The major diameter of the rod it takes
+# @param across_flats The nut's width across the flats
+# @param height The nut's height
+# @param pitch The pitch, ISO's coarse one when left out
+# @param tolerance Added to the thread's diameter, as `threaded_hole`
+# @return A Solid
+# @example
+#   threaded_nut(8, 13, 6.5)
+def threaded_nut(d, across_flats, height, pitch: nil, tolerance: 0.4)
+  body = cylinder(d: across_flats / Math.cosd(30), h: height, sides: 6)
+  body - threaded_hole(d, height, pitch: pitch, tolerance: tolerance)
+end
+
+# @doc ISO 261's coarse pitch for a diameter, 1 to 24 mm; a ValueError for any other.
+# @param d The major diameter
+# @return A Number
+# @example
+#   coarse_pitch(8)   # 1.25
+def coarse_pitch(d)
+  table = {
+    1 => 0.25,
+    1.2 => 0.25,
+    1.4 => 0.3,
+    1.6 => 0.35,
+    2 => 0.4,
+    2.5 => 0.45,
+    3 => 0.5,
+    3.5 => 0.6,
+    4 => 0.7,
+    5 => 0.8,
+    6 => 1,
+    8 => 1.25,
+    10 => 1.5,
+    12 => 1.75,
+    14 => 2,
+    16 => 2,
+    18 => 2.5,
+    20 => 2.5,
+    22 => 2.5,
+    24 => 3,
+  }
+  table[d] || raise(ValueError, "no ISO coarse pitch for a #{d} mm thread; give pitch:")
+end
+
+# The depth of a thread of pitch `p` and flank angle `angle`, crest and root cut as ISO cuts
+# them (an eighth and a quarter of the pitch).
+private def thread_depth(p, angle)
+  full = p / 2 / Math.tand(angle / 2)
+  full * (1 - 1 / 8.0 - 1 / 4.0)
+end
+
+# The cam: `starts` ridges round the circle, each rising from `root_r` to `crest_r` and
+# back with flats at the crest and the root as ISO has them.
+private def thread_section(root_r, crest_r, starts)
+  n = segments_for(2 * crest_r) * 2
+  pts = (0...n).map do |i|
+    a = i * 360.0 / n
+    # Where in its ridge this angle is, 0 to 1, and the ridge's height there
+    t = (a * starts / 360.0) % 1
+    h = ridge_height(t)
+    r = root_r + (crest_r - root_r) * h
+    [r * Math.cosd(a), r * Math.sind(a)]
+  end
+  polygon(pts)
+end
+
+# The profile of one ridge over one pitch, 0 to 1: a root flat of a quarter pitch, a
+# flank, a crest flat of an eighth, a flank.
+private def ridge_height(t)
+  root_flat = 0.125
+  crest_flat = 0.0625
+  flank = 0.5 - root_flat - crest_flat
+  if t < root_flat || t > 1 - root_flat
+    return 0
+  end
+  if (t - 0.5).abs <= crest_flat
+    return 1
+  end
+  if t < 0.5
+    return (t - root_flat) / flank
+  end
+  (1 - root_flat - t) / flank
+end
+
+export { threaded_rod, threaded_hole, threaded_nut, coarse_pitch }
+
+test("a threaded rod is its major diameter wide, as long as asked, and one helix") do
+  rod = threaded_rod(8, 10)
+  assert_near(rod.bbox.size[0], 8, tolerance: 0.1)
+  assert_near(rod.bbox.size[2], 10)
+  assert_equal(rod.genus, 0)
+  assert(rod.volume < Math::PI * 16 * 10 && rod.volume > Math::PI * 16 * 10 * 0.6) {
+    "between the root and the crest: #{rod.volume}"
+  }
+end
+
+test("a nut's hole takes its rod with clearance, and the coarse pitch is ISO's") do
+  assert_equal(coarse_pitch(8), 1.25)
+  assert_equal(coarse_pitch(3), 0.5)
+  nut = threaded_nut(8, 13, 6.5)
+  assert_equal(nut.genus, 1)
+  rod = threaded_rod(8, 20).translate(z: -5)
+  assert(!nut.intersects?(rod), "the rod turns in the nut")
+  refused = begin
+    coarse_pitch(7)
+    nil
+  rescue ValueError => e
+    e.message
+  end
+  assert_equal(refused, "no ISO coarse pitch for a 7 mm thread; give pitch:")
+end

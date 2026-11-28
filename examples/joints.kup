@@ -1,0 +1,27 @@
+# @title Catalog: joints
+# @description The catalog's joints on a tray: a knuckle hinge printed in place, a living
+#   hinge in a strip, a snap arm, a dovetail in its rail, and a threaded rod with its nut
+
+import { knuckle_hinge, living_hinge, cantilever_snap, dovetail, dovetail_socket, threaded_rod, threaded_nut } from "../main.kup"
+
+hinge = knuckle_hinge(30)
+strip = cube(x: 40, y: 50, z: 1.5) - living_hinge(40, 12, 1.5).translate(20, 25, 0)
+rail = cube(x: 30, y: 10, z: 20) - dovetail_socket(10, 5, 20).translate(15, 0, 0)
+tenon = dovetail(10, 5, 20).translate(15, 0, 0) + cube(x: 30, y: 6, z: 20).translate(0, -6, 0)
+rod = threaded_rod(8, 30)
+nut = threaded_nut(8, 13, 6.5).translate(z: 10)
+
+parts = [
+  hinge[0].translate(0, 20, 0),
+  hinge[1].translate(0, 20, 0),
+  strip.named("living hinge").translate(50, 0, 0),
+  (cube(x: 20, y: 6, z: 2) + cantilever_snap(8, 6, 1.6).translate(18.4, 0, 2))
+    .named("snap")
+    .translate(100, 0, 0),
+  rail.named("rail").translate(100, 20, 0),
+  tenon.named("tenon").translate(100, 20, 0),
+  rod.translate(150, 10, 0),
+  nut.translate(150, 10, 0),
+]
+
+assemble(name: "joints", parts: parts)

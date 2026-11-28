@@ -1,66 +1,100 @@
-# The metric fastener table (metric.json), and the one place a size is looked up in it.
+# The fastener tables (metric.json, imperial.json), and the one place a size is looked up.
 #
 # The columns, in millimetres: `d` the nominal diameter and `pitch` the coarse thread's;
-# `hex_s` and `hex_k` a hex bolt's head across the flats and high (ISO 4017); `socket_dk`
-# and `socket_k` a socket head cap screw's head diameter and height (ISO 4762); `csk_dk` and
-# `csk_k` a countersunk screw's head diameter and height (ISO 10642; none below M3); `nut_s`
-# and `nut_m` a nut across the flats and high (ISO 4032); `washer_id`, `washer_od` and
-# `washer_t` a plain washer's (ISO 7089); `close`, `normal` and `loose` the clearance holes
-# (ISO 273); `tap` the tap drill; `insert_d` and `insert_l` a heat-set brass insert's hole
-# and length, the common short series (none above M6). Rounded to 0.1 mm; check a size
-# against the hardware in hand before relying on it.
+# `hex_s` and `hex_k` a hex bolt's head across the flats and high (ISO 4017); `socket_dk`,
+# `socket_k` and `socket_s` a socket head cap screw's head diameter, height and hex key
+# (ISO 4762); `button_dk`, `button_k` and `button_s` a button head screw's (ISO 7380; from
+# M3); `csk_dk` and `csk_k` a countersunk screw's head diameter and height (ISO 10642; from
+# M3); `nut_s` and `nut_m` a nut across the flats and high (ISO 4032); `flange_dc` and
+# `flange_m` a flange nut's flange diameter and height (ISO 4161; from M3); `nyloc_m` a
+# nyloc nut's height (DIN 985); `washer_id`, `washer_od` and `washer_t` a plain washer's
+# (ISO 7089); `close`, `normal` and `loose` the clearance holes (ISO 273); `tap` the tap
+# drill; `insert_d` and `insert_l` a heat-set brass insert's hole and length, the common
+# short series (to M6). The imperial table (UNC: #4-40 to 3/8-16, ASME B18) has the same
+# columns, the heads and nuts in their inch sizes. Rounded to 0.1 mm; check a size against
+# the hardware in hand before relying on it. A column the table lacks for a size is null.
 
+import imperial from "./imperial.json"
 import metric from "./metric.json"
 
-# @doc The table's row for a size: its diameters, heads, nuts, washers and holes.
-# @param size A metric size as a String, `"M3"`
-# @return A JsonObject of the row, read by column: `metric_spec("M3")[:nut_s]`
+# @doc The table's row for a size, metric or imperial: its diameters, heads, nuts, washers
+#   and holes.
+# @param size A size as a String: `"M3"`, or `"1/4-20"`
+# @return A JsonObject of the row, read by column: `fastener_spec("M3")[:nut_s]`
 # @example
-#   metric_spec("M3")[:pitch]   # 0.5
+#   fastener_spec("M3")[:pitch]   # 0.5
+def fastener_spec(size)
+  if size.is_a?(String) && metric.key?(size)
+    return metric[size]
+  end
+  if size.is_a?(String) && imperial.key?(size)
+    return imperial[size]
+  end
+  raise(
+    ArgumentError,
+    "unknown size #{size.inspect}; the sizes: #{(metric_sizes + imperial_sizes).join(", ")}",
+  )
+end
+
+# @doc The metric table's row for a size.
+# @param size A metric size as a String, `"M3"`
+# @return A JsonObject of the row
 def metric_spec(size)
   unless size.is_a?(String) && metric.key?(size)
-    raise(ArgumentError, "unknown size #{size.inspect}; the sizes: #{metric_sizes.join(", ")}")
+    raise(
+      ArgumentError,
+      "unknown metric size #{size.inspect}; the sizes: #{metric_sizes.join(", ")}",
+    )
   end
   metric[size]
 end
 
-# @doc The sizes the table has, in order.
+# @doc The metric sizes the table has, in order.
 # @return An Array of Strings, `["M2", "M2.5", ...]`
 def metric_sizes
   metric.keys
 end
 
+# @doc The imperial sizes the table has, in order.
+# @return An Array of Strings, `["#4-40", ...]`
+def imperial_sizes
+  imperial.keys
+end
+
 # @doc A column of a size's row, as a number: an ArgumentError when the table has none
 #   there (a countersunk head below M3, an insert above M6).
-# @param size A metric size as a String
+# @param size A size as a String
 # @param column The column, a Symbol: `:csk_dk`
 # @return A Number
-def metric_value(size, column)
-  value = metric_spec(size)[column]
+def fastener_value(size, column)
+  value = fastener_spec(size)[column]
   if value.nil?
     raise(ArgumentError, "the table has no #{column} for #{size}")
   end
   value
 end
 
-export { metric_spec, metric_sizes, metric_value }
+export { fastener_spec, metric_spec, metric_sizes, imperial_sizes, fastener_value }
 
-test("a size is looked up by its name, and an unknown one is refused with the list") do
-  assert_equal(metric_spec("M3")[:pitch], 0.5)
+test("a size is looked up by its name in either table, and an unknown one is refused with the list") do
+  assert_equal(fastener_spec("M3")[:pitch], 0.5)
+  assert_equal(fastener_spec("1/4-20")[:d], 6.35)
   assert_equal(metric_sizes[0], "M2")
+  assert_equal(imperial_sizes[-1], "3/8-16")
   refused = begin
-    metric_spec("M9")
+    fastener_spec("M9")
     nil
   rescue ArgumentError => e
     e.message
   end
-  assert_equal(refused, "unknown size \"M9\"; the sizes: M2, M2.5, M3, M4, M5, M6, M8, M10, M12")
+  assert(refused.starts_with?("unknown size \"M9\"; the sizes: M2, M2.5, M3"), refused)
+  assert(refused.ends_with?("1/4-20, 5/16-18, 3/8-16"), refused)
 end
 
 test("a column the table lacks for a size is refused by name") do
-  assert_equal(metric_value("M3", :csk_dk), 6.7)
+  assert_equal(fastener_value("M3", :csk_dk), 6.7)
   refused = begin
-    metric_value("M2", :csk_dk)
+    fastener_value("M2", :csk_dk)
     nil
   rescue ArgumentError => e
     e.message

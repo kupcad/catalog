@@ -1,0 +1,75 @@
+# Bottle necks and caps: PCO 1881, the neck of a soda or water bottle, so a printed part
+# screws onto one, or a printed cap closes one. The numbers are the standard's, rounded;
+# a bottle thread is wide and shallow, with a single turn and a half.
+
+import { segments_for } from "../math.kup"
+import { threaded_rod, threaded_hole } from "./thread.kup"
+
+# PCO 1881: thread major (T) and minor (E) diameters, the pitch, the neck bore (I), the
+# height from the support ring to the top (H), the support ring's diameter and thickness
+PCO1881 = {
+  major: 27.4,
+  minor: 24.9,
+  pitch: 2.7,
+  bore: 21.7,
+  height: 17,
+  ring_d: 33,
+  ring_t: 1.5,
+  turns: 1.5,
+}
+
+# @doc A PCO 1881 bottle neck, standing on z = 0 with its support ring at the bottom and
+#   its mouth at the top: to screw a cap onto, or as the neck of a printed bottle.
+# @return A Solid, named `PCO 1881 neck`
+# @example
+#   vessel + bottle_neck_pco1881().translate(z: vessel.bbox.z_max)
+def bottle_neck_pco1881
+  s = PCO1881
+  ring = cylinder(d: s[:ring_d], h: s[:ring_t], segments: segments_for(s[:ring_d]))
+  thread_l = s[:turns] * s[:pitch]
+  plain = cylinder(d: s[:minor], h: s[:height], segments: segments_for(s[:minor]))
+  thread = threaded_rod(s[:major], thread_l, pitch: s[:pitch], angle: 40, lead_in: true).translate(
+    z: s[:height] - thread_l - 1,
+  )
+  bore = cylinder(d: s[:bore], h: s[:height] + 2, segments: segments_for(s[:bore])).translate(z: -1)
+  (ring + plain + thread - bore).named("PCO 1881 neck")
+end
+
+# @doc A cap for a PCO 1881 neck, standing on z = 0 open side up: a cup with an internal
+#   thread, to print and screw on.
+# @param wall The cap's wall thickness
+# @param tolerance Added to the thread's diameter, for the fit
+# @return A Solid, named `PCO 1881 cap`
+# @example
+#   bottle_cap_pco1881()
+def bottle_cap_pco1881(wall: 2, tolerance: 0.5)
+  s = PCO1881
+  inner_h = s[:height] - s[:ring_t] + 0.5
+  od = s[:major] + tolerance + 2 * wall
+  cup = cylinder(d: od, h: inner_h + wall, segments: segments_for(od))
+  cup = cup - cylinder(d: s[:minor] + tolerance, h: inner_h + 1, segments: segments_for(s[:minor])).translate(
+    z: wall,
+  )
+  cup = cup - threaded_hole(
+    s[:major],
+    inner_h - wall - s[:pitch],
+    pitch: s[:pitch],
+    angle: 40,
+    tolerance: tolerance,
+  ).translate(z: wall + s[:pitch])
+  cup.named("PCO 1881 cap")
+end
+
+export { bottle_neck_pco1881, bottle_cap_pco1881, PCO1881 }
+
+test("the neck is the standard's size and the cap goes over it") do
+  neck = bottle_neck_pco1881
+  assert_near(neck.bbox.size[0], 33, tolerance: 0.1)
+  assert_near(neck.bbox.size[2], 17)
+  assert_equal(neck.genus, 1)
+  cap = bottle_cap_pco1881
+  assert(cap.bbox.size[0] > 27.4 + 4, "wider than the thread and the walls")
+  assert_equal(cap.genus, 0)
+  assert(!cap.contains?([0, 0, 10]), "hollow inside")
+  assert(cap.contains?([0, 0, 1]), "closed at the bottom")
+end

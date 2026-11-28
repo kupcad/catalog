@@ -1,0 +1,8 @@
+{
+  "LM6UU":  {"id": 6,  "od": 12, "length": 19},
+  "LM8UU":  {"id": 8,  "od": 15, "length": 24},
+  "LM10UU": {"id": 10, "od": 19, "length": 29},
+  "LM12UU": {"id": 12, "od": 21, "length": 30},
+  "LM16UU": {"id": 16, "od": 28, "length": 37},
+  "LM20UU": {"id": 20, "od": 32, "length": 42}
+}

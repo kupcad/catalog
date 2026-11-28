@@ -1,0 +1,141 @@
+# T-slot aluminium extrusions (20 and 30 series) and what fits them: the profile and a
+# length of it, a slide-in nut, and a corner bracket. The profile is drawn to the slot's
+# opening, lip and cavity; the extrusion's own corner rounding and core are approximate.
+
+import { screw_hole } from "../fasteners/hole.kup"
+import { fastener_spec } from "../fasteners/spec.kup"
+import { segments_for } from "../math.kup"
+
+# The series: the cell's side, the slot's opening, the lip's thickness, the cavity's width
+# and depth behind the lip, the centre bore
+SERIES = {
+  "20" => { size: 20, slot: 6.2, lip: 1.8, cavity: 11, depth: 6, bore: 4.2 },
+  "30" => { size: 30, slot: 8.2, lip: 2.2, cavity: 16.5, depth: 8, bore: 6.8 },
+}
+
+# @doc The profile of a t-slot extrusion, centred at the origin: `"2020"` is one cell of
+#   the 20 series, `"2040"` two side by side along x, `"3030"` one of the 30 series.
+# @param name `"2020"`, `"2040"`, `"3030"`, `"3060"`
+# @return A Sketch
+# @example
+#   t_slot_profile("2020").extrude(300)
+def t_slot_profile(name)
+  spec = series_of(name)
+  cells = name.length == 4 ? name[2..3].to_i / spec[:size] : 1
+  cell = t_slot_cell(spec)
+  all = (0...cells).map { |i| cell.translate(i * spec[:size], 0) }.reduce { |a, c| a + c }
+  all.translate(-(cells - 1) * spec[:size] / 2, 0)
+end
+
+# @doc A length of t-slot extrusion standing on z = 0, centred on its axis.
+# @param name `"2020"` and the rest, as `t_slot_profile`
+# @param length Along z
+# @return A Solid, named `2020 x 300`, of aluminium
+# @example
+#   t_slot_extrusion("2020", 300)
+def t_slot_extrusion(name, length)
+  t_slot_profile(name)
+    .extrude(length)
+    .named("#{name} x #{length}")
+    .material(color: "#b8bcc2", density: 2.7)
+end
+
+# @doc A slide-in t-nut for a slot: its body on z = 0 fitting the cavity, the neck that
+#   stands in the slot's opening above it, a plain hole through for the screw.
+# @param name `"2020"` or `"3030"`: the series
+# @param screw The screw's size, `"M5"`
+# @param clearance Taken off the cavity's width and depth, for the slide
+# @return A Solid, named `2020 M5 t-nut`
+# @example
+#   t_nut("2020", "M5")
+def t_nut(name, screw, clearance: 0.3)
+  spec = series_of(name)
+  s = fastener_spec(screw)
+  body = cube(
+    x: spec[:cavity] - clearance,
+    y: spec[:cavity] - clearance,
+    z: spec[:depth] - spec[:lip] - clearance,
+    center: true,
+  )
+  body = body.translate(z: (spec[:depth] - spec[:lip] - clearance) / 2)
+  neck = cube(
+    x: spec[:slot] - clearance,
+    y: spec[:cavity] - clearance,
+    z: spec[:lip] + 0.5,
+    center: true,
+  ).translate(z: spec[:depth] - spec[:lip] - clearance + (spec[:lip] + 0.5) / 2)
+  hole = cylinder(d: s[:d], h: spec[:depth] + 2, segments: segments_for(s[:d])).translate(z: -1)
+  (body + neck - hole).named("#{name} #{screw} t-nut")
+end
+
+# @doc A corner bracket joining two extrusions at 90°: an L standing on z = 0 with its
+#   inside corner at the origin, a leg along +x and one along +z, each with a screw hole
+#   for the slot's screw.
+# @param name `"2020"` or `"3030"`
+# @param screw The screws' size
+# @param thickness The legs' thickness
+# @return A Solid, named `2020 corner bracket`
+# @example
+#   corner_bracket("2020")
+def corner_bracket(name, screw: "M5", thickness: 3)
+  spec = series_of(name)
+  size = spec[:size]
+  leg_x = cube(x: size, y: size, z: thickness)
+  leg_z = cube(x: thickness, y: size, z: size)
+  web = polygon([[0, 0], [size, 0], [0, size]])
+    .extrude(thickness)
+    .rotate(90, 0, 0)
+    .translate(0, thickness, 0)
+  bracket = leg_x + leg_z + web.translate(y: size - thickness) + web
+  bracket = bracket - screw_hole(screw, thickness).translate(size * 0.6, size / 2, 0)
+  bracket = bracket - screw_hole(screw, thickness)
+    .rotate(0, 90, 0)
+    .translate(0, size / 2, size * 0.6)
+  bracket.named("#{name} corner bracket")
+end
+
+# The series a profile name is in, by its first two digits.
+private def series_of(name)
+  key = name.is_a?(String) && name.length >= 2 ? name[0..1] : ""
+  SERIES[key] || raise(
+    ArgumentError,
+    "unknown extrusion #{name.inspect}; the series: 20 (2020, 2040...), 30 (3030, 3060...)",
+  )
+end
+
+# One cell: a square with a t-slot in each side and a bore in the middle.
+private def t_slot_cell(spec)
+  size = spec[:size]
+  cell = square(size, round_r: 1.5, center: true)
+  slot = square(spec[:slot], spec[:lip] + 1, center: true).translate(
+    0,
+    size / 2 - spec[:lip] / 2 + 0.5,
+  )
+  cavity = square(spec[:cavity], spec[:depth] - spec[:lip], center: true).translate(
+    0,
+    size / 2 - spec[:lip] - (spec[:depth] - spec[:lip]) / 2,
+  )
+  one = slot + cavity
+  cuts = (0...4).map { |i| one.rotate(i * 90) }.reduce { |a, c| a + c }
+  cell - cuts - circle(d: spec[:bore], segments: 24)
+end
+
+export { t_slot_profile, t_slot_extrusion, t_nut, corner_bracket }
+
+test("a 2020 profile is 20 square with four slots, and a 2040 two cells wide") do
+  p = t_slot_profile("2020")
+  assert_near(p.bbox.size[0], 20, tolerance: 0.01)
+  assert(p.area < 400 * 0.7, "the slots and bore take material")
+  assert_near(t_slot_profile("2040").bbox.size[0], 40, tolerance: 0.01)
+  assert_near(t_slot_profile("3030").bbox.size[0], 30, tolerance: 0.01)
+  assert_near(t_slot_extrusion("2020", 100).bbox.size[2], 100)
+end
+
+test("a t-nut slides in its cavity and a bracket has its two holes") do
+  nut = t_nut("2020", "M5")
+  assert(nut.bbox.size[0] < 11, "fits the cavity")
+  assert_equal(nut.genus, 1)
+  bracket = corner_bracket("2020")
+  assert_equal(bracket.genus, 2)
+  assert_near(bracket.bbox.size[2], 20, tolerance: 0.01)
+end

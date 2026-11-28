@@ -1,0 +1,101 @@
+# Walls that print without support and with less material: a sparse wall of diagonal
+# struts, a panel of hexagonal holes, and a corrugated wall. A wall stands on z = 0 along
+# x, `thickness` thick along y, from y = 0; a panel lies flat on z = 0.
+
+import { hexagon } from "./shapes/sketch.kup"
+
+# @doc A sparse wall: a frame with diagonal struts crossing inside it, standing on z = 0
+#   along x, from y = 0 to `thickness`.
+# @param length Along x
+# @param height Along z
+# @param thickness Along y
+# @param strut The frame's and the struts' width
+# @param angle The struts' angle from the base, 45 by default: steeper prints better
+# @return A Solid
+# @example
+#   sparse_wall(60, 30, 3)
+def sparse_wall(length, height, thickness, strut: 2, angle: 45)
+  outer = square(length, height)
+  inner = square(length - 2 * strut, height - 2 * strut).translate(strut, strut)
+  frame = outer - inner
+  run = height / Math.tand(angle)
+  count = (length / run).ceil + 2
+  bar = square(strut, height * 3, center: true)
+  braces = (0..count).map do |i|
+    x = -length + i * run
+    bar.rotate(angle - 90).translate(x + run / 2, height / 2) + bar.rotate(90 - angle)
+      .translate(x + run / 2, height / 2)
+  end
+  (frame + (braces.reduce { |all, b| all + b } & inner))
+    .extrude(thickness)
+    .rotate(90, 0, 0)
+    .translate(y: thickness)
+end
+
+# @doc A panel with a honeycomb of hexagonal holes, lying on z = 0 with its corner at the
+#   origin: a solid rim round the holes.
+# @param x Along x
+# @param y Along y
+# @param thickness Along z
+# @param cell A hexagon's width across the flats plus the wall between two, centre to centre
+# @param wall The wall between two holes, and the rim's least width
+# @return A Solid
+# @example
+#   hex_panel(60, 40, 2, cell: 8, wall: 1.6)
+def hex_panel(x, y, thickness, cell: 10, wall: 2)
+  hole = hexagon(cell - wall).rotate(30)
+  pitch_x = cell * Math.cosd(30)
+  pitch_y = cell
+  columns = (x / pitch_x).ceil + 1
+  rows = (y / pitch_y).ceil + 1
+  holes = (0...columns).map do |c|
+    offset = c.even? ? 0 : pitch_y / 2
+    hole.translate(c * pitch_x, offset).repeat_linear(rows, y: pitch_y)
+  end
+  all = holes.reduce { |a, h| a + h }
+  inside = square(x - 2 * wall, y - 2 * wall).translate(wall, wall)
+  (square(x, y) - (all & inside)).extrude(thickness)
+end
+
+# @doc A corrugated wall: a zigzag of `thickness` thick, standing on z = 0 along x, its
+#   waves to +y, stiffer than a flat wall of its thickness and freer of warping.
+# @param length Along x
+# @param height Along z
+# @param thickness The sheet's thickness
+# @param wavelength One zigzag's length along x
+# @param amplitude How far the zigzag reaches along y
+# @return A Solid
+# @example
+#   corrugated_wall(60, 20, 1.2, wavelength: 8, amplitude: 3)
+def corrugated_wall(length, height, thickness, wavelength: 10, amplitude: 3)
+  waves = (length / wavelength).ceil
+  path = (0..waves * 2).map { |i| [i * wavelength / 2.0, i.even? ? 0 : amplitude] }
+  sheet = polyline(path).stroke(thickness).extrude(height)
+  sheet & cube(x: length, y: amplitude + thickness, z: height).translate(y: -thickness / 2)
+end
+
+export { sparse_wall, hex_panel, corrugated_wall }
+
+test("a sparse wall is its frame and struts, lighter than a solid wall") do
+  w = sparse_wall(60, 30, 3)
+  assert_near(w.bbox.size[0], 60, tolerance: 0.01)
+  assert_near(w.bbox.size[1], 3, tolerance: 0.01)
+  assert_near(w.bbox.size[2], 30, tolerance: 0.01)
+  assert(w.volume < 60 * 30 * 3 * 0.6, "lighter than solid")
+  assert(w.contains?([1, 1.5, 15]), "the frame's side")
+end
+
+test("a hex panel keeps a rim and is lighter than a plate") do
+  p = hex_panel(60, 40, 2, cell: 8, wall: 1.6)
+  assert_near(p.bbox.size[0], 60, tolerance: 0.01)
+  assert(p.volume < 60 * 40 * 2 * 0.7, "lighter than solid")
+  assert(p.contains?([0.5, 20, 1]) && p.contains?([59.5, 20, 1]), "the rim")
+  assert(p.genus > 20, "many holes")
+end
+
+test("a corrugated wall is as long and high as asked and as thick as the sheet") do
+  w = corrugated_wall(60, 20, 1.2, wavelength: 8, amplitude: 3)
+  assert_near(w.bbox.size[0], 60, tolerance: 0.01)
+  assert_near(w.bbox.size[2], 20, tolerance: 0.01)
+  assert(w.bbox.size[1] > 3 && w.bbox.size[1] < 3 + 1.2 + 0.01, "the amplitude and the sheet")
+end

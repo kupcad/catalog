@@ -1,0 +1,26 @@
+# @title Catalog: motion
+# @description A NEMA 17 on its mount plate driving a gear train, with a bearing in the plate
+#   and a rack along it
+
+import { nema_motor, nema_mount_holes, spur_gear, rack, gear_distance, ball_bearing, bearing_pocket } from "../main.kup"
+
+plate = cube(x: 120, y: 60, z: 5)
+plate = plate - nema_mount_holes("NEMA17", 5).translate(30, 30, 0)
+plate = plate - bearing_pocket("608").translate(30 + gear_distance(2, 12, 24), 30, 5)
+motor = nema_motor("NEMA17").translate(30, 30, 0)
+pinion = spur_gear(mod: 2, teeth: 12, thickness: 6, bore: 5).translate(30, 30, 8)
+wheel = spur_gear(mod: 2, teeth: 24, thickness: 6, bore: 8)
+  .rotate(180 / 24.0)
+  .translate(30 + gear_distance(2, 12, 24), 30, 8)
+bar = rack(mod: 2, teeth: 8, thickness: 6)
+  .rotate(180)
+  .translate(30 + gear_distance(2, 12, 24) + 10, 30 + 24, 8)
+
+assemble(name: "motion", parts: [
+  plate.named("plate"),
+  motor,
+  pinion,
+  wheel,
+  bar,
+  ball_bearing("608").translate(30 + gear_distance(2, 12, 24), 30, -2),
+])

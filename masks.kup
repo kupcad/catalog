@@ -1,0 +1,130 @@
+# Masks to subtract from an edge, a corner or a hole's mouth, and a fillet piece to add at
+# a concave edge. An edge mask is for an edge along z at the origin, the part filling the
+# +x +y quadrant beside it, from z = 0 to `length`; a hole mask sits on the surface z = 0
+# with the hole running down, and reaches 1 mm above the surface.
+
+import { segments_for } from "./math.kup"
+
+# @doc The mask that chamfers a 90° edge along z: subtract it at the edge, the part in the
+#   +x +y quadrant.
+# @param size How far the chamfer reaches along each face
+# @param length The edge's length, along z
+# @return A Solid, to subtract
+# @example
+#   block - chamfer_mask(2, 10).translate(z: -0.5)
+def chamfer_mask(size, length)
+  polygon([[-1, -1], [size, -1], [size, 0], [0, size], [-1, size]]).extrude(length)
+end
+
+# @doc The mask that rounds a 90° edge along z to radius `r`: subtract it at the edge, the
+#   part in the +x +y quadrant.
+# @param r The rounding's radius
+# @param length The edge's length, along z
+# @return A Solid, to subtract
+# @example
+#   block - roundover_mask(2, 10)
+def roundover_mask(r, length)
+  fillet_profile(r).extrude(length)
+end
+
+# @doc A fillet piece for a concave edge along z, the two faces along +x and +y: add it
+#   in the corner, where it fills the corner to radius `r`.
+# @param r The fillet's radius
+# @param length The edge's length, along z
+# @return A Solid, to add
+# @example
+#   bracket + interior_fillet(3, 20).translate(10, 0, 0)
+def interior_fillet(r, length)
+  (square(r, r) - circle(r: r, segments: segments_for(2 * r)).translate(r, r)).extrude(length)
+end
+
+# @doc The mask that gives a 90° edge along z a teardrop profile: the rounding to radius
+#   `r`, its lower part the 45° tangent instead, so it prints without support (it keeps a
+#   little more material than the round). Subtract it at the
+#   edge, the part in the +x +y quadrant, +y being up when printed.
+# @param r The rounding's radius
+# @param length The edge's length, along z
+# @return A Solid, to subtract
+# @example
+#   block - teardrop_mask(2, 10)
+def teardrop_mask(r, length)
+  # The round's 45° point, and the tangent from it down to the lower face: a flat the
+  # printer lays at 45° where the round would overhang
+  at45 = r - r * Math.cosd(45)
+  round = circle(r: r, segments: segments_for(2 * r)).translate(r, r)
+  flat = polygon([[at45, at45], [2 * at45, 0], [r, 0], [r, r]])
+  (square(r + 1, center: false).translate(-1, -1) - (round + flat)).extrude(length)
+end
+
+# @doc The mask that chamfers a hole's mouth: a cone at the surface z = 0, the hole running
+#   down, reaching 1 mm above the surface.
+# @param d The hole's diameter
+# @param size How far the chamfer reaches, along the surface and down the hole
+# @return A Solid, to subtract
+# @example
+#   plate - chamfer_hole_mask(6, 1).translate(10, 10, plate.bbox.z_max)
+def chamfer_hole_mask(d, size)
+  r = d / 2
+  polygon([
+    [0, -size - 0.001],
+    [r, -size - 0.001],
+    [r + size, 0],
+    [r + size + 1, 0],
+    [r + size + 1, 1],
+    [0, 1],
+  ]).revolve(segments: segments_for(d + 2 * size))
+end
+
+# @doc The mask that rounds a hole's mouth to radius `r`: at the surface z = 0, the hole
+#   running down, reaching 1 mm above the surface.
+# @param d The hole's diameter
+# @param r The rounding's radius
+# @return A Solid, to subtract
+# @example
+#   plate - roundover_hole_mask(6, 1.5).translate(10, 10, plate.bbox.z_max)
+def roundover_hole_mask(d, r)
+  hole_r = d / 2
+  band = square(r + 1, r + 1).translate(hole_r, -r)
+  quarter = circle(r: r, segments: segments_for(2 * r)).translate(hole_r + r, -r)
+  (band - quarter + square(hole_r + r + 1, 1)).revolve(segments: segments_for(d + 2 * r))
+end
+
+# The quarter of a square of side r outside a circle of radius r at the far corner, plus a
+# skin of 1 mm on the outside, so a difference leaves no sliver.
+private def fillet_profile(r)
+  square(r + 1, r + 1).translate(-1, -1) - circle(r: r, segments: segments_for(2 * r)).translate(
+    r,
+    r,
+  )
+end
+
+export { chamfer_mask, roundover_mask, interior_fillet, teardrop_mask, chamfer_hole_mask, roundover_hole_mask }
+
+test("an edge mask takes a triangle or a quarter round off a block's edge") do
+  block = cube(10)
+  chamfered = block - chamfer_mask(2, 12).translate(z: -1)
+  assert_near(chamfered.volume, 1000 - 2 * 2 / 2 * 10, tolerance: 0.5)
+  rounded = block - roundover_mask(2, 12).translate(z: -1)
+  assert_near(rounded.volume, 1000 - (4 - Math::PI) * 10, tolerance: 0.5)
+  assert(!rounded.contains?([0.1, 0.1, 5]), "the corner is gone")
+  assert(rounded.contains?([2, 2, 5]), "the body stays")
+end
+
+test("a fillet piece fills a concave corner, and a teardrop mask has its flat roof") do
+  piece = interior_fillet(3, 10)
+  assert_near(piece.volume, (9 - Math::PI * 9 / 4) * 10, tolerance: 1)
+  tear = teardrop_mask(2, 10)
+  assert(tear.volume < roundover_mask(2, 10).volume, "the flat keeps more than the round")
+  assert(tear.volume < chamfer_mask(2, 10).volume, "and less than a chamfer")
+end
+
+test("a hole mask opens a hole's mouth wider and no deeper than its size") do
+  plate = cube(x: 20, y: 20, z: 6) - cylinder(d: 6, h: 8, segments: 48).translate(10, 10, -1)
+  sunk = plate - chamfer_hole_mask(6, 1).translate(10, 10, 6)
+  assert(!sunk.contains?([13.8, 10, 5.9]), "the mouth is wider at the top")
+  assert(sunk.contains?([13.8, 10, 4.5]), "and not below the chamfer")
+  rounded = plate - roundover_hole_mask(6, 1.5).translate(10, 10, 6)
+  assert(!rounded.contains?([13.2, 10, 5.5]), "the round takes the mouth's edge")
+  assert(rounded.contains?([13.2, 10, 5]), "and leaves the hole below")
+  assert(rounded.volume < plate.volume && rounded.volume > sunk.volume - 50, "takes material")
+end

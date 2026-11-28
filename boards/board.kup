@@ -1,0 +1,103 @@
+# Circuit boards (boards.json: the outline and the mounting holes of common boards, from
+# the board's bottom-left corner), as an outline, the holes to drill, and the standoffs
+# that carry a board.
+
+import { screw_hole, tap_hole, insert_pocket } from "../fasteners/hole.kup"
+import { fastener_spec } from "../fasteners/spec.kup"
+import { segments_for } from "../math.kup"
+import boards from "./boards.json"
+
+# @doc A board's row: `x` and `y` the outline, `screw` its mounting screws' size, `holes`
+#   the holes' centres from its bottom-left corner.
+# @param name `"arduino_uno"` and the rest of `board_names`
+# @return A JsonObject of the row
+def board_spec(name)
+  unless name.is_a?(String) && boards.key?(name)
+    raise(ArgumentError, "unknown board #{name.inspect}; the boards: #{board_names.join(", ")}")
+  end
+  boards[name]
+end
+
+# @doc The board names the table has.
+# @return An Array of Strings
+def board_names
+  boards.keys
+end
+
+# @doc A board's outline, its corner at the origin.
+# @param name `"raspberry_pi"`
+# @return A Sketch
+# @example
+#   board_outline("raspberry_pi").extrude(1.6)
+def board_outline(name)
+  s = board_spec(name)
+  square(s[:x], s[:y])
+end
+
+# @doc A board's mounting holes through a plate `depth` thick, to subtract: clearance
+#   holes from z = 0 up, 1 mm past both faces, the board's corner at the origin.
+# @param name `"raspberry_pi"`
+# @param depth The plate's thickness
+# @param fit The holes' clearance, as `screw_hole`
+# @return A Solid, to subtract
+# @example
+#   plate - board_holes("raspberry_pi", 3).translate(10, 10, 0)
+def board_holes(name, depth, fit: :normal)
+  s = board_spec(name)
+  s[:holes]
+    .map { |at| screw_hole(s[:screw], depth, fit: fit).translate(at[0], at[1], 0) }
+    .reduce { |all, h| all + h }
+end
+
+# @doc Standoffs for a board, standing on z = 0, one under each mounting hole, the board's
+#   corner at the origin: each a post with a hole for the screw at the top, tapped or for a
+#   heat-set insert.
+# @param name `"raspberry_pi"`
+# @param height The standoffs' height, the board's underside above the floor
+# @param d The posts' diameter, twice the screw's when left out
+# @param hole `:insert` for a heat-set insert's pocket, `:tap` for a tap drill hole, `:none`
+# @return A Solid
+# @example
+#   floor + board_standoffs("raspberry_pi", 6).translate(10, 10, floor_top)
+def board_standoffs(name, height, d: nil, hole: :insert)
+  s = board_spec(name)
+  screw = fastener_spec(s[:screw])
+  post_d = d || screw[:d] * 2
+  posts = s[:holes].map do |at|
+    post = cylinder(d: post_d, h: height, segments: segments_for(post_d))
+    post = case hole
+    when :insert
+      post - insert_pocket(s[:screw], depth: [height - 1, screw[:insert_l]].min).translate(
+        z: height,
+      )
+    when :tap
+      post - tap_hole(s[:screw], [height - 1, screw[:d] * 2].min).translate(z: height)
+    when :none
+      post
+    else
+      raise(
+        ArgumentError,
+        "board_standoffs hole must be :insert, :tap or :none, got #{hole.inspect}",
+      )
+    end
+    post.translate(at[0], at[1], 0)
+  end
+  posts.reduce { |all, p| all + p }
+end
+
+export { board_spec, board_names, board_outline, board_holes, board_standoffs }
+
+test("a Pi's holes are 58 by 49 apart and its standoffs stand under them") do
+  plate = cube(x: 100, y: 70, z: 3) - board_holes("raspberry_pi", 3).translate(5, 5, 0)
+  assert_equal(plate.genus, 4)
+  assert(!plate.contains?([5 + 3.5, 5 + 3.5, 1.5]), "a hole")
+  assert(!plate.contains?([5 + 61.5, 5 + 52.5, 1.5]), "the far hole")
+  posts = board_standoffs("raspberry_pi", 6)
+  assert_near(posts.bbox.max[2], 6)
+  assert(posts.contains?([3.5, 3.5, 1]), "a post")
+  assert(!posts.contains?([3.5, 3.5, 5.5]), "its insert pocket")
+  assert(
+    board_standoffs("raspberry_pi_pico", 5, hole: :tap).contains?([2, 4.8, 0.5]),
+    "a tapped post",
+  )
+end

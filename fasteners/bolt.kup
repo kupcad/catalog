@@ -1,64 +1,97 @@
 # Bolts and screws: each with its head on z = 0 and its shank down -z, so
-# `bolt.translate(z: top)` sets it on a surface. The thread is cosmetic: a plain shank.
+# `bolt.translate(z: top)` sets it on a surface. The shank is plain unless `thread: true`,
+# which draws the ISO thread (threads/thread.kup): slower, for a part that screws together.
 
 import { segments_for } from "../math.kup"
 import { hex_prism, cone } from "../shapes/solid.kup"
-import { metric_spec, metric_value } from "./spec.kup"
+import { threaded_rod } from "../threads/thread.kup"
+import { hex_recess } from "./drives.kup"
+import { fastener_spec, fastener_value } from "./spec.kup"
 
 STEEL = { color: "#8a8f98", density: 7.85 }
 
 # @doc A hex head bolt (ISO 4017), its head on z = 0, the shank down -z.
 # @param size A metric size, `"M3"`
 # @param length The shank's length under the head
+# @param thread Whether to draw the thread, or a plain shank
 # @return A Solid, named `M3x10 hex bolt`, of steel
 # @example
 #   hex_bolt("M3", 10).translate(z: plate.bbox.z_max)
-def hex_bolt(size, length)
-  s = metric_spec(size)
+def hex_bolt(size, length, thread: false)
+  s = fastener_spec(size)
   head = hex_prism(s[:hex_s], s[:hex_k])
-  (head + shank(s, length)).named("#{size}x#{length} hex bolt").material(**STEEL)
+  (head + shank(s, length, thread)).named("#{size}x#{length} hex bolt").material(**STEEL)
 end
 
 # @doc A socket head cap screw (ISO 4762), its head on z = 0, the shank down -z, the
 #   socket a hexagon in the head.
 # @param size A metric size, `"M3"`
 # @param length The shank's length under the head
+# @param thread Whether to draw the thread, or a plain shank
 # @return A Solid, named `M3x10 socket head screw`, of steel
 # @example
 #   socket_head_screw("M4", 16)
-def socket_head_screw(size, length)
-  s = metric_spec(size)
-  socket = hex_prism(s[:d] * 0.8, s[:socket_k] * 0.6).translate(z: s[:socket_k] * 0.4 + 0.001)
-  head = cylinder(d: s[:socket_dk], h: s[:socket_k], segments: segments_for(s[:socket_dk])) - socket
-  (head + shank(s, length)).named("#{size}x#{length} socket head screw").material(**STEEL)
+def socket_head_screw(size, length, thread: false)
+  s = fastener_spec(size)
+  head = cylinder(d: s[:socket_dk], h: s[:socket_k], segments: segments_for(s[:socket_dk]))
+  head = head - hex_recess(s[:socket_s], s[:socket_k] * 0.6).translate(z: s[:socket_k])
+  (head + shank(s, length, thread)).named("#{size}x#{length} socket head screw").material(**STEEL)
+end
+
+# @doc A button head screw (ISO 7380), its domed head on z = 0 with a hex socket, the
+#   shank down -z; sizes from M3 up.
+# @param size A metric size, `"M3"`
+# @param length The shank's length under the head
+# @param thread Whether to draw the thread, or a plain shank
+# @return A Solid, named `M3x10 button head screw`, of steel
+# @example
+#   button_head_screw("M4", 10)
+def button_head_screw(size, length, thread: false)
+  s = fastener_spec(size)
+  dk = fastener_value(size, :button_dk)
+  k = fastener_value(size, :button_k)
+  # The dome: a sphere cap of the head's height over its diameter
+  sphere_r = (dk * dk / 4 + k * k) / (2 * k)
+  dome = sphere(r: sphere_r, segments: segments_for(2 * sphere_r)).translate(z: k - sphere_r) & cylinder(
+    d: dk,
+    h: k,
+    segments: segments_for(dk),
+  )
+  head = dome - hex_recess(fastener_value(size, :button_s), k * 0.6).translate(z: k)
+  (head + shank(s, length, thread)).named("#{size}x#{length} button head screw").material(**STEEL)
 end
 
 # @doc A countersunk screw (ISO 10642), the top of its head on z = 0, the head narrowing
 #   down into the shank, which runs down -z; sizes from M3 up.
 # @param size A metric size, `"M3"`
 # @param length Overall, the head included, as a countersunk screw is measured
+# @param thread Whether to draw the thread, or a plain shank
 # @return A Solid, named `M3x10 countersunk screw`, of steel
 # @example
 #   countersunk_screw("M4", 12)
-def countersunk_screw(size, length)
-  s = metric_spec(size)
-  dk = metric_value(size, :csk_dk)
-  k = metric_value(size, :csk_k)
-  head = cone(d1: s[:d], d2: dk, h: k).translate(z: -k)
-  (head + shank(s, length)).named("#{size}x#{length} countersunk screw").material(**STEEL)
+def countersunk_screw(size, length, thread: false)
+  s = fastener_spec(size)
+  dk = fastener_value(size, :csk_dk)
+  k = fastener_value(size, :csk_k)
+  head = cone(d1: s[:d], d2: dk, h: k).translate(z: -k) - hex_recess(s[:socket_s], k * 0.6)
+  (head + shank(s, length, thread)).named("#{size}x#{length} countersunk screw").material(**STEEL)
 end
 
-# The plain shank: `length` long down from z = 0, with a small chamfer at its end.
-private def shank(s, length)
+# The shank: `length` long down from z = 0, plain with a small chamfer at its end, or
+# threaded.
+private def shank(s, length, thread)
   unless length > 0
     raise(ArgumentError, "a #{s[:d]} mm screw's length must be greater than zero, got #{length}")
+  end
+  if thread
+    return threaded_rod(s[:d], length, pitch: s[:pitch]).rotate(180, 0, 0)
   end
   cylinder(d: s[:d], h: length, chamfer: s[:pitch] * 0.5, segments: segments_for(s[:d])).translate(
     z: -length,
   )
 end
 
-export { hex_bolt, socket_head_screw, countersunk_screw }
+export { hex_bolt, socket_head_screw, button_head_screw, countersunk_screw }
 
 test("a hex bolt's head sits on z = 0 and its shank runs down its length") do
   b = hex_bolt("M3", 10)
@@ -88,6 +121,16 @@ test("a countersunk screw is as long as asked over all, and only from M3") do
     e.message
   end
   assert_equal(refused, "the table has no csk_dk for M2")
+end
+
+test("a button head is domed to the table's height, and a threaded bolt has its thread") do
+  b = button_head_screw("M4", 10)
+  assert_near(b.bbox.z_max, 2.2, tolerance: 0.25)
+  assert_near(b.bbox.size[0], 7.6, tolerance: 0.05)
+  assert(!b.contains?([0, 0, 2.1]), "the socket")
+  t = hex_bolt("M3", 6, thread: true)
+  assert_near(t.bbox.z_min, -6, tolerance: 0.01)
+  assert(t.volume < hex_bolt("M3", 6).volume, "a thread takes material off the shank")
 end
 
 test("a length of zero is refused") do

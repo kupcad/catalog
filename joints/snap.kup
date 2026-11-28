@@ -1,0 +1,111 @@
+# Snap fits and dovetails: a cantilever snap arm with its slot, and a dovetail tenon with
+# its socket.
+
+# @doc A cantilever snap arm standing up from z = 0 along z, its hook at the top reaching
+#   +x: union it to a part's edge, opposite a `snap_slot` in the mating part.
+# @param length The arm's height
+# @param width Along y
+# @param thickness The arm's thickness along x
+# @param hook How far the hook reaches beyond the arm
+# @param angle The hook's lead-in slope from vertical, in degrees
+# @return A Solid
+# @example
+#   lid + cantilever_snap(8, 6, 1.6).translate(x: lid.bbox.x_max - 1.6)
+def cantilever_snap(length, width, thickness, hook: 1.5, angle: 30)
+  hook_h = hook / Math.tand(angle)
+  profile = polygon([
+    [0, 0],
+    [thickness, 0],
+    [thickness, length - hook_h - hook / 2],
+    [thickness + hook, length - hook / 2],
+    [thickness, length],
+    [0, length],
+  ])
+  profile.extrude(width).rotate(90, 0, 0).translate(y: width)
+end
+
+# @doc The slot a cantilever snap's hook catches in, to subtract from a wall standing
+#   along z: a window through the wall, from z = 0 up, centred on x = 0, 1 mm past both
+#   faces of a wall `wall` thick along x.
+# @param width The arm's width along y, plus the clearance
+# @param height The hook's height, plus the clearance
+# @param wall The wall's thickness
+# @param clearance Added to the width and the height
+# @return A Solid, to subtract
+# @example
+#   box - snap_slot(6, 2, 2).translate(box.bbox.x_max - 1, 10, 8)
+def snap_slot(width, height, wall, clearance: 0.3)
+  cube(x: wall + 2, y: width + clearance, z: height + clearance).translate(
+    -wall / 2 - 1,
+    -(width + clearance) / 2,
+    0,
+  )
+end
+
+# @doc A dovetail tenon, the part that slides into a socket: standing on z = 0 along z, its
+#   narrow neck on y = 0 and its wide face at y = `height`, centred on x = 0.
+# @param width Across the wide face, along x
+# @param height From neck to face, along y
+# @param length Along z, how far it slides
+# @param angle The flanks' slope from the neck, 15 by default
+# @return A Solid
+# @example
+#   slide + dovetail(10, 5, 20)
+def dovetail(width, height, length, angle: 15)
+  neck = width - 2 * height * Math.tand(angle)
+  unless neck > 0
+    raise(ArgumentError, "a dovetail #{width} wide and #{height} high has no neck at #{angle}°")
+  end
+  polygon([[-neck / 2, 0], [neck / 2, 0], [width / 2, height], [-width / 2, height]]).extrude(
+    length,
+  )
+end
+
+# @doc A dovetail socket, to subtract: the tenon's shape with `tolerance` round it, open
+#   at the neck side (it reaches 1 mm below y = 0) and running 1 mm past both ends along z.
+# @param width The tenon's width
+# @param height The tenon's height
+# @param length The tenon's length
+# @param angle As `dovetail`
+# @param tolerance Added around the tenon, for the fit
+# @return A Solid, to subtract
+# @example
+#   rail - dovetail_socket(10, 5, 20).translate(z: -1)
+def dovetail_socket(width, height, length, angle: 15, tolerance: 0.2)
+  t = tolerance
+  neck = width - 2 * height * Math.tand(angle)
+  polygon([
+    [-neck / 2 - t, -1],
+    [neck / 2 + t, -1],
+    [width / 2 + t, height + t],
+    [-width / 2 - t, height + t],
+  ])
+    .extrude(length + 2)
+    .translate(z: -1)
+end
+
+export { cantilever_snap, snap_slot, dovetail, dovetail_socket }
+
+test("a snap arm stands as tall as asked with its hook reaching out") do
+  arm = cantilever_snap(8, 6, 1.6)
+  assert_near(arm.bbox.size[2], 8, tolerance: 0.01)
+  assert_near(arm.bbox.max[0], 3.1, tolerance: 0.01)
+  assert_near(arm.bbox.size[1], 6, tolerance: 0.01)
+  slot = snap_slot(6, 2, 2)
+  assert_near(slot.bbox.size[1], 6.3, tolerance: 0.01)
+end
+
+test("a dovetail slides into its socket with the tolerance round it") do
+  tenon = dovetail(10, 5, 20)
+  assert_near(tenon.bbox.size[0], 10, tolerance: 0.01)
+  rail = cube(x: 30, y: 10, z: 20) - dovetail_socket(10, 5, 20).translate(15, 0, 0)
+  assert(!rail.intersects?(tenon.translate(15, 0, 0)), "the tenon clears the socket")
+  assert(rail.min_gap(tenon.translate(15, 0, 0), 1) < 0.25, "and nearly touches it")
+  refused = begin
+    dovetail(4, 10, 5)
+    nil
+  rescue ArgumentError => e
+    e.message
+  end
+  assert_equal(refused, "a dovetail 4 wide and 10 high has no neck at 15°")
+end

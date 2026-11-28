@@ -1,0 +1,172 @@
+# Enclosures: a project box with a screwed lid, and a finger-joint box of panels to cut.
+
+import { insert_pocket, countersink } from "../fasteners/hole.kup"
+import { fastener_spec } from "../fasteners/spec.kup"
+import { segments_for } from "../math.kup"
+
+# @doc A project box with a lid: the box standing on z = 0 with its corner at the origin,
+#   open at the top, four screw posts inside its corners; the lid lying on z = 0 beside
+#   nothing, to print flat, its countersunk screw holes over the posts and a lip that drops
+#   inside the walls.
+# @param x Outside, along x
+# @param y Outside, along y
+# @param z Outside, the box and the lid together
+# @param wall The walls' and the floor's thickness
+# @param lid The lid's thickness
+# @param corner_r The outside corners' radius
+# @param screw The lid screws' size, which the posts take heat-set inserts for
+# @param lip How far the lid's lip drops inside the walls
+# @param clearance Between the lip and the walls
+# @return A Map, `{ box:, lid: }`, each a Solid named `box` and `lid`
+# @example
+#   parts = project_box(80, 50, 30)
+#   assemble(name: "enclosure", parts: [parts[:box], parts[:lid].translate(z: 40)])
+def project_box(x, y, z, wall: 2, lid: 2, corner_r: 2, screw: "M3", lip: 1.5, clearance: 0.2)
+  s = fastener_spec(screw)
+  post_d = s[:insert_d] + 2 * wall
+  box_h = z - lid
+  outer = cube(x: x, y: y, z: box_h, round_r: corner_r)
+  inner = cube(x: x - 2 * wall, y: y - 2 * wall, z: box_h, round_r: [corner_r - wall, 0.5].max).translate(
+    wall,
+    wall,
+    wall,
+  )
+  box = outer - inner
+  posts_at = [[wall, wall], [x - wall, wall], [wall, y - wall], [x - wall, y - wall]].map do |corner|
+    [
+      corner[0] + (corner[0] < x / 2 ? post_d / 2 : -post_d / 2),
+      corner[1] + (corner[1] < y / 2 ? post_d / 2 : -post_d / 2),
+    ]
+  end
+  posts_at.each do |at|
+    post = cylinder(d: post_d, h: box_h - wall, segments: segments_for(post_d)).translate(
+      at[0],
+      at[1],
+      wall,
+    )
+    box = box + post - insert_pocket(screw).translate(at[0], at[1], box_h)
+  end
+  top = cube(x: x, y: y, z: lid, round_r: corner_r)
+  lip_w = x - 2 * wall - 2 * clearance
+  lip_l = y - 2 * wall - 2 * clearance
+  lip_solid = cube(x: lip_w, y: lip_l, z: lip, round_r: [corner_r - wall, 0.5].max).translate(
+    wall + clearance,
+    wall + clearance,
+    lid,
+  )
+  lip_solid = lip_solid - cube(x: lip_w - 2 * wall, y: lip_l - 2 * wall, z: lip + 2).translate(
+    wall * 2 + clearance,
+    wall * 2 + clearance,
+    lid - 1,
+  )
+  cover = top + lip_solid
+  posts_at.each do |at|
+    cover = cover - countersink(screw, lid)
+      .translate(at[0], at[1], 0)
+      .rotate(180, 0, 0)
+      .translate(z: lid)
+    cover = cover - cylinder(d: post_d + 2 * clearance, h: lip + 1, segments: segments_for(post_d)).translate(
+      at[0],
+      at[1],
+      lid,
+    )
+  end
+  { box: box.named("box"), lid: cover.named("lid") }
+end
+
+# @doc A finger-joint box of panels to laser cut, open at the top: the bottom and four
+#   sides as Sketches, each with its fingers, laid out side by side along x with a gap.
+#   The bottom tabs into the sides; the front and back tab into the left and right. The
+#   box's outside is `x` by `y` by `z` when the panels are `thickness` thick.
+# @param x Outside, along x
+# @param y Outside, along y
+# @param z Outside, the height
+# @param thickness The sheet's thickness: the fingers' depth
+# @param finger The fingers' length along an edge, about; each edge gets an odd number
+# @param kerf The cut's width, which each panel grows by half of, so the joints fit
+# @param gap Between the panels in the layout
+# @return An Array of five Sketches: bottom, front, back, left, right
+# @example
+#   finger_joint_box(100, 60, 40, 3)
+def finger_joint_box(x, y, z, thickness, finger: 10, kerf: 0, gap: 5)
+  t = thickness
+  bottom = panel(x, y, t, [:tabs, :tabs, :tabs, :tabs], finger)
+  front = panel(x, z, t, [:notches, :tabs, :plain, :tabs], finger)
+  side = panel(y, z, t, [:notches, :notches, :plain, :notches], finger)
+  panels = [bottom, front, front, side, side]
+  widths = [x, x, x, y, y]
+  at = 0
+  panels.each_with_index
+    .map do |(p, i)|
+      placed = p.translate(at, 0)
+      at += widths[i] + gap
+      kerf > 0 ? placed.offset(kerf / 2, join: :miter) : placed
+    end
+end
+
+# A panel `w` by `h` with each edge [bottom, right, top, left] given fingers: `:tabs` keeps
+# the even segments at the edge and cuts the odd ones `t` deep, `:notches` the reverse,
+# `:plain` leaves the edge whole. An edge gets an odd number of segments about `finger`
+# long, so both ends are alike.
+private def panel(w, h, t, edges, finger)
+  sketch = square(w, h)
+  cuts = []
+  [[w, 0], [h, 1], [w, 2], [h, 3]].each_with_index do |dims, e|
+    kind = edges[e]
+    if kind == :plain
+      next
+    end
+    len = dims[0]
+    n = (len / finger).round
+    n = n.even? ? n + 1 : n
+    n = [n, 3].max
+    seg = len / n
+    (0...n).each do |i|
+      remove = kind == :tabs ? i.odd? : i.even?
+      unless remove
+        next
+      end
+      strip = case e
+      when 0
+        square(seg, t).translate(i * seg, 0)
+      when 1
+        square(t, seg).translate(w - t, i * seg)
+      when 2
+        square(seg, t).translate(i * seg, h - t)
+      else
+        square(t, seg).translate(0, i * seg)
+      end
+      cuts.push(strip)
+    end
+  end
+  cuts.reduce(sketch) { |all, c| all - c }
+end
+
+export { project_box, finger_joint_box }
+
+test("a project box is open at the top with posts in its corners, and its lid fits") do
+  parts = project_box(80, 50, 30)
+  box = parts[:box]
+  lid = parts[:lid]
+  assert_near(box.bbox.size[2], 28, tolerance: 0.01)
+  assert(!box.contains?([40, 25, 20]), "open inside")
+  assert(box.contains?([40, 25, 1]), "the floor")
+  assert(box.contains?([5, 5, 20]), "a post")
+  assert(!box.contains?([5, 5, 27]), "its insert pocket")
+  assert_near(lid.bbox.size[0], 80, tolerance: 0.01)
+  on = lid.rotate(180, 0, 0).translate(0, 50, 30)
+  assert(!box.intersects?(on), "the lid drops in without touching")
+end
+
+test("a finger-joint box's panels interlock at a corner") do
+  panels = finger_joint_box(100, 60, 40, 3)
+  assert_equal(panels.length, 5)
+  bottom = panels[0]
+  assert_near(bottom.bbox.size[0], 100, tolerance: 0.01)
+  front = panels[1]
+  # The bottom's x edge keeps its even segments (a tab at the corner); the front's
+  # bottom edge cuts them, so the two mesh: a tab's area equals the notch's
+  tabs = bottom & square(100, 3)
+  notches = square(100, 3) - (front.translate(-100 - 5, 0) & square(100, 3))
+  assert_near(tabs.area, notches.area, tolerance: 0.01)
+end

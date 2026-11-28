@@ -3,7 +3,7 @@
 
 import { segments_for } from "../math.kup"
 import { cone } from "../shapes/solid.kup"
-import { metric_spec, metric_value } from "./spec.kup"
+import { fastener_spec, fastener_value } from "./spec.kup"
 
 # @doc A clearance hole for a screw, through a part `depth` thick: from z = 0 up, 1 mm
 #   past both ends.
@@ -14,7 +14,7 @@ import { metric_spec, metric_value } from "./spec.kup"
 # @example
 #   plate - screw_hole("M3", 4).translate(10, 10, 0)
 def screw_hole(size, depth, fit: :normal)
-  s = metric_spec(size)
+  s = fastener_spec(size)
   unless [:close, :normal, :loose].include?(fit)
     raise(ArgumentError, "screw_hole fit must be :close, :normal or :loose, got #{fit.inspect}")
   end
@@ -29,7 +29,7 @@ end
 # @example
 #   boss - tap_hole("M3", 8).translate(z: boss.bbox.z_max)
 def tap_hole(size, depth)
-  blind(metric_spec(size)[:tap], depth)
+  blind(fastener_spec(size)[:tap], depth)
 end
 
 # @doc A clearance hole with a counterbore for a socket head cap screw's head, through a
@@ -43,7 +43,7 @@ end
 # @example
 #   plate - counterbore("M3", 6).translate(10, 10, plate.bbox.z_max)
 def counterbore(size, depth, head_depth: nil, fit: :normal)
-  s = metric_spec(size)
+  s = fastener_spec(size)
   through = screw_hole(size, depth, fit: fit).translate(z: -depth)
   pocket = blind(s[:socket_dk] + 0.4, head_depth || s[:socket_k])
   through + pocket
@@ -59,9 +59,9 @@ end
 # @example
 #   plate - countersink("M3", 4).translate(10, 10, plate.bbox.z_max)
 def countersink(size, depth, fit: :normal)
-  s = metric_spec(size)
-  dk = metric_value(size, :csk_dk) + 0.4
-  k = metric_value(size, :csk_k)
+  s = fastener_spec(size)
+  dk = fastener_value(size, :csk_dk) + 0.4
+  k = fastener_value(size, :csk_k)
   through = screw_hole(size, depth, fit: fit).translate(z: -depth)
   sink = cone(d1: s[fit], d2: dk + 2 * (dk - s[fit]) / k, h: k + 1).translate(z: -k)
   through + sink
@@ -75,7 +75,7 @@ end
 # @example
 #   boss - insert_pocket("M3").translate(z: boss.bbox.z_max)
 def insert_pocket(size, depth: nil)
-  blind(metric_value(size, :insert_d), depth || metric_value(size, :insert_l) + 1)
+  blind(fastener_value(size, :insert_d), depth || fastener_value(size, :insert_l) + 1)
 end
 
 # A blind hole `depth` deep from z = 0 down, reaching 1 mm above.

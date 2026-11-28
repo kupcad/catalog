@@ -1,0 +1,97 @@
+# NEMA stepper motors (nema.json): the body for an assembly, and the holes a mount needs.
+# The columns, in millimetres: `width` the square body's side, `length` a common body
+# length, `plinth_d` and `plinth_h` the round boss on the face, `shaft_d` and `shaft_l` the
+# shaft, `screw_spacing` the mount holes' centre to centre, `screw` their size, `corner` the
+# body's corner chamfer. Lengths vary by model: give `length:` for the motor in hand.
+
+import { grid } from "../distribute.kup"
+import { screw_hole } from "../fasteners/hole.kup"
+import { fastener_spec } from "../fasteners/spec.kup"
+import { segments_for } from "../math.kup"
+import nema from "./nema.json"
+
+# @doc The table's row for a NEMA size.
+# @param size `"NEMA17"` and the rest of `nema_sizes`
+# @return A JsonObject of the row
+# @example
+#   nema_spec("NEMA17")[:screw_spacing]   # 31
+def nema_spec(size)
+  unless size.is_a?(String) && nema.key?(size)
+    raise(ArgumentError, "unknown motor #{size.inspect}; the sizes: #{nema_sizes.join(", ")}")
+  end
+  nema[size]
+end
+
+# @doc The motor sizes the table has.
+# @return An Array of Strings
+def nema_sizes
+  nema.keys
+end
+
+# @doc A stepper motor's body, for an assembly: the square body below z = 0 (its face on
+#   z = 0, centred on the axis), the plinth and the shaft up from it.
+# @param size `"NEMA17"`
+# @param length The body's length, the table's common one when left out
+# @return A Solid, named `NEMA17 stepper`, of steel
+# @example
+#   nema_motor("NEMA17").translate(z: -plate_thickness)
+def nema_motor(size, length: nil)
+  s = nema_spec(size)
+  body_l = length || s[:length]
+  body = cube(x: s[:width], y: s[:width], z: body_l, chamfer: s[:corner], center: true).translate(
+    z: -body_l / 2,
+  )
+  body = cube(x: s[:width], y: s[:width], z: body_l, center: true).translate(z: -body_l / 2) & body.scale(
+    1.001,
+  )
+  plinth = cylinder(d: s[:plinth_d], h: s[:plinth_h], segments: segments_for(s[:plinth_d]))
+  shaft = cylinder(
+    d: s[:shaft_d],
+    h: s[:plinth_h] + s[:shaft_l],
+    segments: segments_for(s[:shaft_d]),
+  )
+  (body + plinth + shaft).named("#{size} stepper").material(color: "#4a4f57", density: 7.85)
+end
+
+# @doc The holes a mount plate needs for a motor whose face is on its underside: the four
+#   screw holes and the plinth's hole, through a plate `depth` thick, from z = 0 up, 1 mm
+#   past both faces. Centred on the motor's axis.
+# @param size `"NEMA17"`
+# @param depth The plate's thickness
+# @param fit The screw holes' clearance, as `screw_hole`
+# @param clearance Added to the plinth's diameter
+# @return A Solid, to subtract
+# @example
+#   plate - nema_mount_holes("NEMA17", 5).translate(30, 30, 0)
+def nema_mount_holes(size, depth, fit: :normal, clearance: 0.5)
+  s = nema_spec(size)
+  half = s[:screw_spacing] / 2
+  screws = grid(screw_hole(s[:screw], depth, fit: fit), 2, 2, s[:screw_spacing]).translate(
+    -half,
+    -half,
+    0,
+  )
+  plinth = cylinder(d: s[:plinth_d] + clearance, h: depth + 2, segments: segments_for(s[:plinth_d])).translate(
+    z: -1,
+  )
+  screws + plinth
+end
+
+export { nema_spec, nema_sizes, nema_motor, nema_mount_holes }
+
+test("a NEMA17 is 42.3 square, its face on z = 0 and its shaft up") do
+  m = nema_motor("NEMA17")
+  assert_near(m.bbox.size[0], 42.3, tolerance: 0.1)
+  assert_near(m.bbox.min[2], -40)
+  assert_near(m.bbox.max[2], 26)
+  assert_near(nema_motor("NEMA17", length: 48).bbox.min[2], -48)
+end
+
+test("a mount's holes are the screws' spacing apart and the plinth fits through") do
+  plate = cube(x: 60, y: 60, z: 5) - nema_mount_holes("NEMA17", 5).translate(30, 30, 0)
+  assert_equal(plate.genus, 5)
+  assert(!plate.contains?([30 + 15.5, 30 + 15.5, 2.5]), "a screw hole")
+  assert(!plate.contains?([30 + 11, 30, 2.5]), "the plinth's hole")
+  assert(plate.contains?([30 + 13, 30, 2.5]), "the plate between")
+  assert_equal(fastener_spec(nema_spec("NEMA17")[:screw])[:d], 3)
+end

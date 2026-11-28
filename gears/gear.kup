@@ -1,0 +1,192 @@
+# Involute gears: spur gears, ring gears and racks, of one module meshing together. A gear
+# stands on z = 0, centred on its axis, its first tooth on +x; a rack lies along x with its
+# pitch line on y = 0 and its teeth to +y.
+
+# @doc A gear's pitch radius: half its module times its teeth.
+# @param mod The module, the tooth size: the pitch diameter per tooth, in mm
+# @param teeth How many teeth
+# @return A Number
+# @example
+#   pitch_radius(2, 20)   # 20
+def pitch_radius(mod, teeth)
+  mod * teeth / 2
+end
+
+# @doc A gear's outer radius: the pitch radius plus one module, the tooth's addendum.
+# @param mod The module, the tooth size
+# @param teeth How many teeth
+# @return A Number
+def outer_radius(mod, teeth)
+  pitch_radius(mod, teeth) + mod
+end
+
+# @doc A gear's root radius: the pitch radius less 1.25 modules, the tooth's dedendum.
+# @param mod The module, the tooth size
+# @param teeth How many teeth
+# @return A Number
+def root_radius(mod, teeth)
+  pitch_radius(mod, teeth) - 1.25 * mod
+end
+
+# @doc The distance between two meshing gears' axes: the sum of their pitch radii.
+# @param mod The module, the tooth size
+# @param teeth_a The first gear's teeth
+# @param teeth_b The second gear's teeth
+# @return A Number
+# @example
+#   gear_distance(2, 20, 12)   # 32
+def gear_distance(mod, teeth_a, teeth_b)
+  pitch_radius(mod, teeth_a) + pitch_radius(mod, teeth_b)
+end
+
+# @doc A spur gear with involute teeth, standing on z = 0, centred, a tooth on +x.
+# @param mod The module (`module` is a keyword), the tooth size in mm; every gear that meshes shares it
+# @param teeth How many teeth, at least 12 at 25° or 17 at 20° to avoid undercut
+# @param thickness Along z
+# @param bore The shaft hole's diameter, 0 for none
+# @param pressure_angle The flank angle at the pitch circle, 20 or 25
+# @param backlash The play between meshed teeth, taken off each tooth's width
+# @return A Solid, named `20-tooth gear`
+# @example
+#   spur_gear(mod: 2, teeth: 20, thickness: 6, bore: 5)
+def spur_gear(mod:, teeth:, thickness:, bore: 0, pressure_angle: 20, backlash: 0.2)
+  outline = gear_outline(
+    mod,
+    teeth,
+    Math::PI * mod / 2 - backlash / 2,
+    root_radius(mod, teeth),
+    outer_radius(mod, teeth),
+    pressure_angle,
+  )
+  if bore > 0
+    outline = outline - circle(d: bore, segments: 48)
+  end
+  outline.extrude(thickness).named("#{teeth}-tooth gear")
+end
+
+# @doc A ring gear (internal teeth), standing on z = 0, centred: a disc of `rim` beyond
+#   its pitch circle, hollowed by its tooth spaces.
+# @param mod The module, the tooth size
+# @param teeth How many teeth
+# @param thickness Along z
+# @param rim From the pitch circle to the outside
+# @param pressure_angle As `spur_gear`
+# @param backlash As `spur_gear`, added to each space
+# @return A Solid, named `60-tooth ring gear`
+# @example
+#   ring_gear(mod: 2, teeth: 60, thickness: 6)
+def ring_gear(mod:, teeth:, thickness:, rim: 3, pressure_angle: 20, backlash: 0.2)
+  pitch_r = pitch_radius(mod, teeth)
+  hollow = gear_outline(
+    mod,
+    teeth,
+    Math::PI * mod / 2 + backlash / 2,
+    pitch_r - mod,
+    pitch_r + 1.25 * mod,
+    pressure_angle,
+  )
+  (circle(r: pitch_r + rim, segments: 96) - hollow)
+    .extrude(thickness)
+    .named("#{teeth}-tooth ring gear")
+end
+
+# @doc A rack: a bar along x whose straight-flanked teeth mesh with any gear of its module,
+#   its pitch line on y = 0, the teeth to +y, the bar below, standing on z = 0.
+# @param mod The module, the tooth size
+# @param teeth How many teeth along it
+# @param thickness Along z
+# @param height From the pitch line down to the bar's bottom
+# @param pressure_angle As `spur_gear`
+# @param backlash As `spur_gear`
+# @return A Solid, named `10-tooth rack`
+# @example
+#   rack(mod: 2, teeth: 10, thickness: 6)
+def rack(mod:, teeth:, thickness:, height: 5, pressure_angle: 20, backlash: 0.2)
+  pitch = Math::PI * mod
+  half = (pitch / 2 - backlash / 2) / 2
+  lean = Math.tand(pressure_angle)
+  tooth = polygon([
+    [-half - 1.25 * mod * lean, -1.25 * mod],
+    [half + 1.25 * mod * lean, -1.25 * mod],
+    [half - mod * lean, mod],
+    [-half + mod * lean, mod],
+  ])
+  teeth_row = tooth.translate(pitch / 2, 0).repeat_linear(teeth, x: pitch)
+  bar = square(teeth * pitch, height - 1.25 * mod + 0.001).translate(0, -height)
+  (bar + teeth_row).extrude(thickness).named("#{teeth}-tooth rack")
+end
+
+# How far round an involute has turned (in degrees) where it reaches radius r, from where it
+# leaves the base circle.
+private def involute(base_r, r)
+  angle = Math.acosd(base_r / r)
+  Math.tand(angle) * 180 / Math::PI - angle
+end
+
+# A gear's outline: `teeth` teeth, the first centred on +x, each `width` wide at the pitch
+# circle, with involute flanks from the root circle to the tip (straight in below the base
+# circle, where no involute is), a little of the tip circle across each tooth and of the
+# root circle between them. A ring's hollow is one too: its teeth are the ring's spaces.
+private def gear_outline(mod, teeth, width, root_r, tip_r, pressure_angle)
+  pitch_r = pitch_radius(mod, teeth)
+  base_r = pitch_r * Math.cosd(pressure_angle)
+  half = width / pitch_r * 90 / Math::PI + involute(base_r, pitch_r)
+  flank = ->(r) { half - (r > base_r ? involute(base_r, r) : 0) }
+  start = [root_r, base_r].max
+  radii = (0..8).map { |i| start + (tip_r - start) * i / 8.0 }
+  if root_r < start
+    radii.unshift(root_r)
+  end
+  at = ->(r, angle) { [r * Math.cosd(angle), r * Math.sind(angle)] }
+  points = (0...teeth)
+    .to_a
+    .flat_map do |k|
+      middle = k * 360.0 / teeth
+      gap_from = middle + flank.call(root_r)
+      gap_to = middle + 360.0 / teeth - flank.call(root_r)
+      radii.map { |r| at.call(r, middle - flank.call(r)) } + radii.reverse
+        .map { |r| at.call(r, middle + flank.call(r)) } + (1..3).map { |i|
+        at.call(root_r, gap_from + (gap_to - gap_from) * i / 4.0)
+      }
+    end
+  polygon(points)
+end
+
+export { pitch_radius, outer_radius, root_radius, gear_distance, spur_gear, ring_gear, rack }
+
+test("a gear's radii follow its module and teeth") do
+  assert_equal(pitch_radius(2, 20), 20)
+  assert_equal(outer_radius(2, 20), 22)
+  assert_equal(root_radius(2, 20), 17.5)
+  assert_equal(gear_distance(2, 20, 12), 32)
+end
+
+test("a spur gear is its outer diameter wide with its teeth and bore") do
+  g = spur_gear(mod: 2, teeth: 20, thickness: 6, bore: 5)
+  assert_near(g.bbox.size[0], 44, tolerance: 0.1)
+  assert_near(g.bbox.size[2], 6)
+  assert_equal(g.genus, 1)
+  assert(g.contains?([21, 0, 3]), "a tooth on +x")
+  assert(!g.contains?([21 * Math.cosd(9), 21 * Math.sind(9), 3]), "the space beside it")
+end
+
+test("two gears mesh at their distance apart, and a ring takes a gear inside") do
+  a = spur_gear(mod: 2, teeth: 20, thickness: 6)
+  b = spur_gear(mod: 2, teeth: 12, thickness: 6)
+    .rotate(180 / 12.0)
+    .translate(x: gear_distance(2, 20, 12))
+  assert(!a.intersects?(b), "the teeth clear each other")
+  assert(a.min_gap(b, 1) < 0.5, "and they touch within the backlash")
+  ring = ring_gear(mod: 2, teeth: 60, thickness: 6)
+  assert_equal(ring.genus, 1)
+  assert_near(ring.bbox.size[0], 2 * (60 + 3), tolerance: 0.2)
+end
+
+test("a rack's teeth stand a module above its pitch line") do
+  r = rack(mod: 2, teeth: 10, thickness: 6)
+  assert_near(r.bbox.max[1], 2, tolerance: 0.01)
+  assert_near(r.bbox.min[1], -5, tolerance: 0.01)
+  assert_near(r.bbox.size[0], 10 * Math::PI * 2, tolerance: 0.01)
+  g = spur_gear(mod: 2, teeth: 20, thickness: 6).translate(y: 20)
+  assert(!r.intersects?(g.rotate(180 / 20.0 / 2)), "a gear rolls on it")
+end

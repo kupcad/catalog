@@ -1,0 +1,14 @@
+{
+  "CR2032": {"kind": "coin", "d": 20,   "h": 3.2},
+  "CR2025": {"kind": "coin", "d": 20,   "h": 2.5},
+  "CR2016": {"kind": "coin", "d": 20,   "h": 1.6},
+  "CR1220": {"kind": "coin", "d": 12.5, "h": 2},
+  "LR44":   {"kind": "coin", "d": 11.6, "h": 5.4},
+  "AAA":    {"kind": "cylinder", "d": 10.5, "h": 44.5},
+  "AA":     {"kind": "cylinder", "d": 14.5, "h": 50.5},
+  "C":      {"kind": "cylinder", "d": 26.2, "h": 50},
+  "D":      {"kind": "cylinder", "d": 34.2, "h": 61.5},
+  "14500":  {"kind": "cylinder", "d": 14.2, "h": 50.5},
+  "18650":  {"kind": "cylinder", "d": 18.6, "h": 65.2},
+  "21700":  {"kind": "cylinder", "d": 21.2, "h": 70.2}
+}

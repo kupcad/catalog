@@ -29,16 +29,31 @@ takes the rest, `import { metric_spec } from "catalog/fasteners/spec.kup"`. Ever
 | [math.kup](math.kup) | `lerp`, `map_range`, `across_corners`, `segments_for` |
 | [shapes/sketch.kup](shapes/sketch.kup) | `rounded_rect`, `slot`, `ring`, `hexagon` |
 | [shapes/solid.kup](shapes/solid.kup) | `tube`, `hex_prism`, `cone` |
+| [shapes/printable.kup](shapes/printable.kup) | `teardrop2d`, `teardrop`, `onion`: holes that print flat without support |
+| [masks.kup](masks.kup) | `chamfer_mask`, `roundover_mask`, `teardrop_mask`, `interior_fillet`, `chamfer_hole_mask`, `roundover_hole_mask` |
 | [distribute.kup](distribute.kup) | `grid`, `ring_of` |
-| [fasteners/spec.kup](fasteners/spec.kup) | `metric_spec`, `metric_sizes`, `metric_value`: the table in [metric.json](fasteners/metric.json) |
-| [fasteners/bolt.kup](fasteners/bolt.kup) | `hex_bolt`, `socket_head_screw`, `countersunk_screw` |
-| [fasteners/nut.kup](fasteners/nut.kup) | `hex_nut`, `nut_trap` |
+| [walls.kup](walls.kup) | `sparse_wall`, `hex_panel`, `corrugated_wall` |
+| [fasteners/spec.kup](fasteners/spec.kup) | `fastener_spec`, `metric_sizes`, `imperial_sizes`: the tables in [metric.json](fasteners/metric.json) (M2 to M12) and [imperial.json](fasteners/imperial.json) (#4-40 to 3/8-16) |
+| [fasteners/bolt.kup](fasteners/bolt.kup) | `hex_bolt`, `socket_head_screw`, `button_head_screw`, `countersunk_screw`, each with `thread: true` |
+| [fasteners/nut.kup](fasteners/nut.kup) | `hex_nut`, `flange_nut`, `nyloc_nut`, `nut_trap` |
 | [fasteners/washer.kup](fasteners/washer.kup) | `washer` |
 | [fasteners/hole.kup](fasteners/hole.kup) | `screw_hole`, `tap_hole`, `counterbore`, `countersink`, `insert_pocket` |
+| [fasteners/drives.kup](fasteners/drives.kup) | `hex_recess`, `torx_recess` |
+| [threads/thread.kup](threads/thread.kup) | `threaded_rod`, `threaded_hole`, `threaded_nut`, `coarse_pitch`: ISO and trapezoidal threads |
+| [threads/bottle.kup](threads/bottle.kup) | `bottle_neck_pco1881`, `bottle_cap_pco1881`: the soda-bottle thread |
+| [motors/nema.kup](motors/nema.kup) | `nema_motor`, `nema_mount_holes`, `nema_spec`: NEMA 8 to 34 in [nema.json](motors/nema.json) |
+| [bearings/bearing.kup](bearings/bearing.kup) | `ball_bearing`, `bearing_pocket`, `linear_bearing`, `linear_bearing_housing`: [radial.json](bearings/radial.json), [linear.json](bearings/linear.json) |
+| [gears/gear.kup](gears/gear.kup) | `spur_gear`, `ring_gear`, `rack`, `pitch_radius`, `outer_radius`, `root_radius`, `gear_distance` |
+| [joints/hinge.kup](joints/hinge.kup) | `knuckle_hinge` (prints in place), `living_hinge` |
+| [joints/snap.kup](joints/snap.kup) | `cantilever_snap`, `snap_slot`, `dovetail`, `dovetail_socket` |
+| [enclosures/box.kup](enclosures/box.kup) | `project_box` (with its lid), `finger_joint_box` (panels to cut) |
+| [batteries/battery.kup](batteries/battery.kup) | `battery`, `battery_holder`: coin and cylindrical cells in [batteries.json](batteries/batteries.json) |
+| [boards/board.kup](boards/board.kup) | `board_outline`, `board_holes`, `board_standoffs`: Arduino and Raspberry Pi in [boards.json](boards/boards.json) |
+| [extrusions/extrusion.kup](extrusions/extrusion.kup) | `t_slot_profile`, `t_slot_extrusion`, `t_nut`, `corner_bracket`: the 20 and 30 series |
 
 ## Conventions
 
-* **Millimetres**, and metric sizes as strings: `"M3"`, from M2 to M12 (`metric_sizes`).
+* **Millimetres**, and sizes as strings: `"M3"` (M2 to M12), `"1/4-20"` (#4-40 to 3/8-16), `"608"`, `"NEMA17"`, `"AA"`.
 * **Every part stands on z = 0, its axis on +z.** A bolt's head sits on z = 0 and its shank
   runs down -z, so `bolt.translate(z: top)` sets it on a surface; a nut, a washer, a tube
   and a prism go up from z = 0; a hexagon has a corner on +x.
@@ -52,7 +67,7 @@ takes the rest, `import { metric_spec } from "catalog/fasteners/spec.kup"`. Ever
 * **Round features are drawn finely.** KupCAD's default resolution keeps a circle's edges
   2 mm long, which makes a small hole a coarse, undersized polygon; the catalog draws holes,
   shanks and bores with `segments_for(d)` (a chord error under 0.02 mm) whatever the
-  script's resolution. Threads are cosmetic: a plain shank.
+  script's resolution. A screw's shank is plain unless `thread: true`.
 * **Errors name the choices**: an unknown size lists the sizes, a wrong fit the fits.
 
 The table's numbers follow ISO 4017, 4762, 10642, 4032, 7089 and 273 and the common short

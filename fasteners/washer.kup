@@ -1,7 +1,7 @@
 # Washers.
 
 import { tube } from "../shapes/solid.kup"
-import { metric_spec } from "./spec.kup"
+import { fastener_spec } from "./spec.kup"
 
 STEEL = { color: "#8a8f98", density: 7.85 }
 
@@ -11,7 +11,7 @@ STEEL = { color: "#8a8f98", density: 7.85 }
 # @example
 #   washer("M3").translate(z: 2)
 def washer(size)
-  s = metric_spec(size)
+  s = fastener_spec(size)
   tube(od: s[:washer_od], id: s[:washer_id], h: s[:washer_t])
     .named("#{size} washer")
     .material(**STEEL)

@@ -1,0 +1,85 @@
+# Batteries (batteries.json: coin cells and cylindrical cells, their diameter and height),
+# as bodies for an assembly and as the holders that take them.
+
+import { segments_for } from "../math.kup"
+import cells from "./batteries.json"
+
+# @doc A battery's row: `kind` (`"coin"` or `"cylinder"`), `d` and `h`.
+# @param code `"CR2032"`, `"AA"`, `"18650"` and the rest of `battery_codes`
+# @return A JsonObject of the row
+def battery_spec(code)
+  unless code.is_a?(String) && cells.key?(code)
+    raise(ArgumentError, "unknown battery #{code.inspect}; the codes: #{battery_codes.join(", ")}")
+  end
+  cells[code]
+end
+
+# @doc The battery codes the table has.
+# @return An Array of Strings
+def battery_codes
+  cells.keys
+end
+
+# @doc A battery's body for an assembly: a coin cell lying on z = 0, or a cylindrical cell
+#   standing on z = 0, its axis on z.
+# @param code `"AA"`
+# @return A Solid, named `AA cell`
+# @example
+#   battery("18650").translate(z: 2)
+def battery(code)
+  s = battery_spec(code)
+  cylinder(d: s[:d], h: s[:h], segments: segments_for(s[:d]))
+    .named("#{code} cell")
+    .material(color: "#2e8b57", density: 2.5)
+end
+
+# @doc A holder for a battery, standing on z = 0 with its corner at the origin: a block
+#   with the cell's pocket open at the top. A cylindrical cell lies along x in a cradle
+#   half its diameter deep with a wall at each end; a coin cell sits in a disc pocket with
+#   a notch at the side to lift it out. Contacts are yours to add.
+# @param code `"AA"`
+# @param wall The holder's walls and floor
+# @param tolerance Added to the cell's diameter and length
+# @return A Solid, named `AA holder`
+# @example
+#   battery_holder("AA")
+def battery_holder(code, wall: 1.5, tolerance: 0.4)
+  s = battery_spec(code)
+  d = s[:d] + tolerance
+  if s[:kind] == "coin"
+    block = cube(x: d + 2 * wall, y: d + 2 * wall, z: s[:h] + wall)
+    pocket = cylinder(d: d, h: s[:h] + 1, segments: segments_for(d)).translate(
+      d / 2 + wall,
+      d / 2 + wall,
+      wall,
+    )
+    notch = cube(x: d / 2 + wall + 1, y: d / 3, z: s[:h] + 1).translate(
+      d / 2 + wall,
+      wall + d / 3,
+      wall,
+    )
+    return (block - pocket - notch).named("#{code} holder")
+  end
+  length = s[:h] + tolerance
+  block = cube(x: length + 2 * wall, y: d + 2 * wall, z: d / 2 + wall)
+  cradle = cylinder(d: d, h: length, segments: segments_for(d))
+    .rotate(0, 90, 0)
+    .translate(wall, d / 2 + wall, d / 2 + wall)
+  above = cube(x: length, y: d, z: d).translate(wall, wall, d / 2 + wall)
+  (block - cradle - above).named("#{code} holder")
+end
+
+export { battery_spec, battery_codes, battery, battery_holder }
+
+test("a cell is the table's size, and its holder takes it") do
+  aa = battery("AA")
+  assert_near(aa.bbox.size[0], 14.5, tolerance: 0.05)
+  assert_near(aa.bbox.size[2], 50.5)
+  holder = battery_holder("AA")
+  lying = aa.rotate(0, 90, 0).translate(1.5 + 0.2, 14.5 / 2 + 1.5 + 0.2, 14.5 / 2 + 1.5 + 0.2)
+  assert(!holder.intersects?(lying), "the cell lies in the cradle")
+  assert(holder.contains?([0.5, 10, 5]), "an end wall")
+  coin = battery_holder("CR2032")
+  assert(!coin.contains?([11.7, 11.7, 3]), "the disc pocket")
+  assert(coin.contains?([11.7, 11.7, 0.5]), "its floor")
+end

@@ -1,0 +1,152 @@
+# Ball bearings (radial.json: bore, outside diameter and width of the common deep groove
+# sizes) and linear bearings (linear.json: the LMxUU series), each as a body for an
+# assembly and as the pocket or housing that holds it.
+
+import { screw_hole } from "../fasteners/hole.kup"
+import { segments_for } from "../math.kup"
+import { tube } from "../shapes/solid.kup"
+import linear from "./linear.json"
+import radial from "./radial.json"
+
+STEEL = { color: "#9aa0a6", density: 7.85 }
+
+# @doc A radial ball bearing's row: `id`, `od` and `w`.
+# @param code `"608"` and the rest of `bearing_codes`
+# @return A JsonObject of the row
+def bearing_spec(code)
+  unless code.is_a?(String) && radial.key?(code)
+    raise(ArgumentError, "unknown bearing #{code.inspect}; the codes: #{bearing_codes.join(", ")}")
+  end
+  radial[code]
+end
+
+# @doc The radial bearing codes the table has.
+# @return An Array of Strings
+def bearing_codes
+  radial.keys
+end
+
+# @doc A linear bearing's row: `id`, `od` and `length`.
+# @param code `"LM8UU"` and the rest of `linear_bearing_codes`
+# @return A JsonObject of the row
+def linear_bearing_spec(code)
+  unless code.is_a?(String) && linear.key?(code)
+    raise(
+      ArgumentError,
+      "unknown linear bearing #{code.inspect}; the codes: #{linear_bearing_codes.join(", ")}",
+    )
+  end
+  linear[code]
+end
+
+# @doc The linear bearing codes the table has.
+# @return An Array of Strings
+def linear_bearing_codes
+  linear.keys
+end
+
+# @doc A ball bearing for an assembly: its two races with the gap between, standing on
+#   z = 0, its axis on z.
+# @param code `"608"`
+# @return A Solid, named `608 bearing`, of steel
+# @example
+#   ball_bearing("608").translate(z: 5)
+def ball_bearing(code)
+  s = bearing_spec(code)
+  race = (s[:od] - s[:id]) / 2 * 0.3
+  outer = tube(od: s[:od], id: s[:od] - 2 * race, h: s[:w])
+  inner = tube(od: s[:id] + 2 * race, id: s[:id], h: s[:w])
+  balls = tube(od: s[:od] - 2 * race + 0.01, id: s[:id] + 2 * race - 0.01, h: s[:w] * 0.6).translate(
+    z: s[:w] * 0.2,
+  )
+  (outer + inner + balls).named("#{code} bearing").material(**STEEL)
+end
+
+# @doc The pocket a ball bearing is pressed into, to subtract: from z = 0 down, open above,
+#   with a hole through the middle for the shaft, which runs on 1 mm below the pocket.
+# @param code `"608"`
+# @param depth How deep the pocket is, the bearing's width when left out
+# @param tolerance Added to the outside diameter, for the press fit
+# @param shaft Whether to cut the shaft's hole on below the pocket, a millimetre wider
+#   than the bore so the inner race turns free
+# @param through How far below the pocket the shaft's hole runs: past the part's bottom
+# @return A Solid, to subtract
+# @example
+#   plate - bearing_pocket("608").translate(20, 20, plate.bbox.z_max)
+def bearing_pocket(code, depth: nil, tolerance: 0.2, shaft: true, through: 20)
+  s = bearing_spec(code)
+  d = depth || s[:w]
+  pocket = cylinder(d: s[:od] + tolerance, h: d + 1, segments: segments_for(s[:od])).translate(
+    z: -d,
+  )
+  unless shaft
+    return pocket
+  end
+  pocket + cylinder(d: s[:id] + 1, h: d + through, segments: segments_for(s[:id])).translate(
+    z: -d - through,
+  )
+end
+
+# @doc A linear bearing's body for an assembly: a tube standing on z = 0.
+# @param code `"LM8UU"`
+# @return A Solid, named `LM8UU bearing`, of steel
+# @example
+#   linear_bearing("LM8UU")
+def linear_bearing(code)
+  s = linear_bearing_spec(code)
+  tube(od: s[:od], id: s[:id], h: s[:length]).named("#{code} bearing").material(**STEEL)
+end
+
+# @doc A housing a linear bearing is pressed into: a block standing on z = 0, the bearing's
+#   bore along z through its middle, with a flange each side (along x) holding two screw
+#   holes to mount it, as a pillow block laid on its side.
+# @param code `"LM8UU"`
+# @param wall The wall around the bearing
+# @param screw The mounting screws' size
+# @param tolerance Added to the bearing's diameter, for the fit
+# @return A Solid, named `LM8UU housing`
+# @example
+#   linear_bearing_housing("LM8UU")
+def linear_bearing_housing(code, wall: 3, screw: "M3", tolerance: 0.2)
+  s = linear_bearing_spec(code)
+  bore = s[:od] + tolerance
+  flange = wall * 3
+  body = cube(x: bore + 2 * wall + 2 * flange, y: bore + 2 * wall, z: s[:length], center: true).translate(
+    z: s[:length] / 2,
+  )
+  body = body - cylinder(d: bore, h: s[:length] + 2, segments: segments_for(bore)).translate(z: -1)
+  holes = [-1, 1].map { |side|
+    screw_hole(screw, s[:length])
+      .rotate(90, 0, 0)
+      .translate(side * (bore / 2 + wall + flange / 2), bore / 2 + wall + 1, s[:length] / 2)
+  }
+  (body - holes[0] - holes[1]).named("#{code} housing")
+end
+
+export { bearing_spec, bearing_codes, linear_bearing_spec, linear_bearing_codes, ball_bearing, bearing_pocket, linear_bearing, linear_bearing_housing }
+
+test("a 608 is 22 by 7 with an 8 mm bore, and its pocket takes it") do
+  b = ball_bearing("608")
+  assert_near(b.bbox.size[0], 22, tolerance: 0.05)
+  assert_near(b.bbox.size[2], 7)
+  assert(!b.contains?([0, 0, 3.5]), "the bore")
+  plate = cube(x: 40, y: 40, z: 10) - bearing_pocket("608").translate(20, 20, 10)
+  assert(!plate.intersects?(b.translate(20, 20, 3)), "the bearing sits in the pocket")
+  assert(!plate.contains?([20, 20, 1]), "the shaft hole runs through")
+  assert_equal(bearing_pocket("608", shaft: false).genus, 0)
+end
+
+test("a linear bearing's housing holds it with screw holes through its flanges") do
+  h = linear_bearing_housing("LM8UU")
+  assert_near(h.bbox.size[2], 24)
+  assert(!h.contains?([0, 0, 12]), "the bore")
+  assert(!h.contains?([-(15.2 / 2 + 3 + 4.5), 0, 12]), "a screw hole through the flange")
+  assert(!h.intersects?(linear_bearing("LM8UU")), "the bearing slides in")
+  refused = begin
+    bearing_spec("609")
+    nil
+  rescue ArgumentError => e
+    e.message
+  end
+  assert(refused.starts_with?("unknown bearing \"609\"; the codes: 623"), refused)
+end
