@@ -32,5 +32,5 @@ jobs:
         with:
           node-version-file: .tool-versions
 
-      - name: Render the docs from the @doc blocks
-        run: node scripts/doc.mjs
+      - name: Check the folders' references match the @doc blocks
+        run: node scripts/doc.mjs --check

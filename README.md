@@ -23,32 +23,36 @@ takes the rest, `import { metric_spec } from "catalog/fasteners/spec.kup"`. Ever
 
 ## What is in it
 
+Each folder's README.md is its reference: every def with its parameters, what it returns and an
+example, generated from the modules' `# @doc` blocks; [HELPERS.md](HELPERS.md) is the one for the
+modules at the top.
+
 | Module | Gives |
 |---|---|
-| [math.kup](math.kup) | `lerp`, `map_range`, `across_corners`, `segments_for` |
-| [shapes/sketch.kup](shapes/sketch.kup) | `rounded_rect`, `slot`, `ring`, `hexagon` |
-| [shapes/solid.kup](shapes/solid.kup) | `tube`, `hex_prism`, `cone` |
-| [shapes/printable.kup](shapes/printable.kup) | `teardrop2d`, `teardrop`, `onion`: holes that print flat without support |
-| [masks.kup](masks.kup) | `chamfer_mask`, `roundover_mask`, `teardrop_mask`, `interior_fillet`, `chamfer_hole_mask`, `roundover_hole_mask` |
-| [distribute.kup](distribute.kup) | `grid`, `ring_of` |
-| [walls.kup](walls.kup) | `sparse_wall`, `hex_panel`, `corrugated_wall` |
-| [fasteners/spec.kup](fasteners/spec.kup) | `fastener_spec`, `metric_sizes`, `imperial_sizes`: the tables in [metric.json](fasteners/metric.json) (M2 to M12) and [imperial.json](fasteners/imperial.json) (#4-40 to 3/8-16) |
-| [fasteners/bolt.kup](fasteners/bolt.kup) | `hex_bolt`, `socket_head_screw`, `button_head_screw`, `countersunk_screw`, each with `thread: true` |
-| [fasteners/nut.kup](fasteners/nut.kup) | `hex_nut`, `flange_nut`, `nyloc_nut`, `nut_trap` |
-| [fasteners/washer.kup](fasteners/washer.kup) | `washer` |
-| [fasteners/hole.kup](fasteners/hole.kup) | `screw_hole`, `tap_hole`, `counterbore`, `countersink`, `insert_pocket` |
-| [fasteners/drives.kup](fasteners/drives.kup) | `hex_recess`, `torx_recess` |
-| [threads/thread.kup](threads/thread.kup) | `threaded_rod`, `threaded_hole`, `threaded_nut`, `coarse_pitch`: ISO and trapezoidal threads |
-| [threads/bottle.kup](threads/bottle.kup) | `bottle_neck_pco1881`, `bottle_cap_pco1881`: the soda-bottle thread |
-| [motors/nema.kup](motors/nema.kup) | `nema_motor`, `nema_mount_holes`, `nema_spec`: NEMA 8 to 34 in [nema.json](motors/nema.json) |
-| [bearings/bearing.kup](bearings/bearing.kup) | `ball_bearing`, `bearing_pocket`, `linear_bearing`, `linear_bearing_housing`: [radial.json](bearings/radial.json), [linear.json](bearings/linear.json) |
-| [gears/gear.kup](gears/gear.kup) | `spur_gear`, `ring_gear`, `rack`, `pitch_radius`, `outer_radius`, `root_radius`, `gear_distance` |
-| [joints/hinge.kup](joints/hinge.kup) | `knuckle_hinge` (prints in place), `living_hinge` |
-| [joints/snap.kup](joints/snap.kup) | `cantilever_snap`, `snap_slot`, `dovetail`, `dovetail_socket` |
-| [enclosures/box.kup](enclosures/box.kup) | `project_box` (with its lid), `finger_joint_box` (panels to cut) |
-| [batteries/battery.kup](batteries/battery.kup) | `battery`, `battery_holder`: coin and cylindrical cells in [batteries.json](batteries/batteries.json) |
-| [boards/board.kup](boards/board.kup) | `board_outline`, `board_holes`, `board_standoffs`: Arduino and Raspberry Pi in [boards.json](boards/boards.json) |
-| [extrusions/extrusion.kup](extrusions/extrusion.kup) | `t_slot_profile`, `t_slot_extrusion`, `t_nut`, `corner_bracket`: the 20 and 30 series |
+| [math.kup](HELPERS.md#mathkup) | `lerp`, `map_range`, `across_corners`, `segments_for` |
+| [shapes/sketch.kup](shapes/README.md#sketchkup) | `rounded_rect`, `slot`, `ring`, `hexagon` |
+| [shapes/solid.kup](shapes/README.md#solidkup) | `tube`, `hex_prism`, `cone` |
+| [shapes/printable.kup](shapes/README.md#printablekup) | `teardrop2d`, `teardrop`, `onion`: holes that print flat without support |
+| [masks.kup](HELPERS.md#maskskup) | `chamfer_mask`, `roundover_mask`, `teardrop_mask`, `interior_fillet`, `chamfer_hole_mask`, `roundover_hole_mask` |
+| [distribute.kup](HELPERS.md#distributekup) | `grid`, `ring_of` |
+| [walls.kup](HELPERS.md#wallskup) | `sparse_wall`, `hex_panel`, `corrugated_wall` |
+| [fasteners/spec.kup](fasteners/README.md#speckup) | `fastener_spec`, `metric_sizes`, `imperial_sizes`: the tables in [metric.json](fasteners/metric.json) (M2 to M12) and [imperial.json](fasteners/imperial.json) (#4-40 to 3/8-16) |
+| [fasteners/bolt.kup](fasteners/README.md#boltkup) | `hex_bolt`, `socket_head_screw`, `button_head_screw`, `countersunk_screw`, each with `thread: true` |
+| [fasteners/nut.kup](fasteners/README.md#nutkup) | `hex_nut`, `flange_nut`, `nyloc_nut`, `nut_trap` |
+| [fasteners/washer.kup](fasteners/README.md#washerkup) | `washer` |
+| [fasteners/hole.kup](fasteners/README.md#holekup) | `screw_hole`, `tap_hole`, `counterbore`, `countersink`, `insert_pocket` |
+| [fasteners/drives.kup](fasteners/README.md#driveskup) | `hex_recess`, `torx_recess` |
+| [threads/thread.kup](threads/README.md#threadkup) | `threaded_rod`, `threaded_hole`, `threaded_nut`, `coarse_pitch`: ISO and trapezoidal threads |
+| [threads/bottle.kup](threads/README.md#bottlekup) | `bottle_neck_pco1881`, `bottle_cap_pco1881`: the soda-bottle thread |
+| [motors/nema.kup](motors/README.md#nemakup) | `nema_motor`, `nema_mount_holes`, `nema_spec`: NEMA 8 to 34 in [nema.json](motors/nema.json) |
+| [bearings/bearing.kup](bearings/README.md#bearingkup) | `ball_bearing`, `bearing_pocket`, `linear_bearing`, `linear_bearing_housing`: [radial.json](bearings/radial.json), [linear.json](bearings/linear.json) |
+| [gears/gear.kup](gears/README.md#gearkup) | `spur_gear`, `ring_gear`, `rack`, `pitch_radius`, `outer_radius`, `root_radius`, `gear_distance` |
+| [joints/hinge.kup](joints/README.md#hingekup) | `knuckle_hinge` (prints in place), `living_hinge` |
+| [joints/snap.kup](joints/README.md#snapkup) | `cantilever_snap`, `snap_slot`, `dovetail`, `dovetail_socket` |
+| [enclosures/box.kup](enclosures/README.md#boxkup) | `project_box` (with its lid), `finger_joint_box` (panels to cut) |
+| [batteries/battery.kup](batteries/README.md#batterykup) | `battery`, `battery_holder`: coin and cylindrical cells in [batteries.json](batteries/batteries.json) |
+| [boards/board.kup](boards/README.md#boardkup) | `board_outline`, `board_holes`, `board_standoffs`: Arduino and Raspberry Pi in [boards.json](boards/boards.json) |
+| [extrusions/extrusion.kup](extrusions/README.md#extrusionkup) | `t_slot_profile`, `t_slot_extrusion`, `t_nut`, `corner_bracket`: the 20 and 30 series |
 
 ## Conventions
 
@@ -81,7 +85,8 @@ Needs the `kupcad` CLI, 0.1.14 or later (`kupcad test` arrived then).
 scripts/test.sh            # format check, lint, the tests, the examples built
 kupcad test                # the tests alone: each module's own, and tests/
 kupcad test --filter nut   # some of them
-node scripts/doc.mjs        # docs/*.md from the modules' @doc blocks
+node scripts/doc.mjs       # each folder's README.md and HELPERS.md, from the modules' @doc blocks
+node scripts/doc.mjs --check   # fails when one of them is out of date, as CI runs it
 ```
 
 A module's unit tests live at its end, in `test("...") do ... end` blocks, which compile to
