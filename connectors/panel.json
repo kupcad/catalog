@@ -1,0 +1,11 @@
+{
+  "usb_c":       {"shape": "rect",  "x": 8.94,  "y": 3.26, "r": 1.63},
+  "usb_c_plug":  {"shape": "rect",  "x": 12.35, "y": 6.5,  "r": 1.5},
+  "micro_usb":   {"shape": "rect",  "x": 7.5,   "y": 2.5,  "r": 0.5},
+  "usb_a":       {"shape": "rect",  "x": 13.1,  "y": 5.7,  "r": 0.3},
+  "micro_sd":    {"shape": "rect",  "x": 11,    "y": 1,    "r": 0},
+  "barrel_jack": {"shape": "round", "d": 8},
+  "toggle":      {"shape": "round", "d": 6.35},
+  "switch_12":   {"shape": "round", "d": 12},
+  "switch_16":   {"shape": "round", "d": 16}
+}

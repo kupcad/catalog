@@ -45,14 +45,35 @@ modules at the top.
 | [threads/thread.kup](threads/README.md#threadkup) | `threaded_rod`, `threaded_hole`, `threaded_nut`, `coarse_pitch`: ISO and trapezoidal threads |
 | [threads/bottle.kup](threads/README.md#bottlekup) | `bottle_neck_pco1881`, `bottle_cap_pco1881`: the soda-bottle thread |
 | [motors/nema.kup](motors/README.md#nemakup) | `nema_motor`, `nema_mount_holes`, `nema_spec`: NEMA 8 to 34 in [nema.json](motors/nema.json) |
+| [motors/servo.kup](motors/README.md#servokup) | `servo`, `servo_cutout`, `servo_spec`: SG90, MG90S, MG996R in [servos.json](motors/servos.json), the cutout with tap or through screw holes |
+| [motors/small.kup](motors/README.md#smallkup) | `n20_motor`, `n20_mount_holes`, `byj48_stepper`, `byj48_mount_holes`: the N20 gear motor and the 28BYJ-48 geared stepper |
+| [fans/fan.kup](fans/README.md#fankup) | `fan`, `fan_cutout` (open, `:rings` or `:hex` grille), `fan_spec`: 25 to 120 mm in [fans.json](fans/fans.json) |
 | [bearings/bearing.kup](bearings/README.md#bearingkup) | `ball_bearing`, `bearing_pocket`, `linear_bearing`, `linear_bearing_housing`: [radial.json](bearings/radial.json), [linear.json](bearings/linear.json) |
 | [gears/gear.kup](gears/README.md#gearkup) | `spur_gear`, `ring_gear`, `rack`, `pitch_radius`, `outer_radius`, `root_radius`, `gear_distance` |
+| [gears/helical.kup](gears/README.md#helicalkup) | `helical_gear`, `herringbone_gear`, `helix_twist`: gear.kup's involute twisted by the helix angle, right or left hand |
+| [gears/bevel.kup](gears/README.md#bevelkup) | `bevel_gear`, `bevel_gear_pair` (placed meshing at any shaft angle), `bevel_cone_angles` |
+| [gears/worm.kup](gears/README.md#wormkup) | `worm`, `worm_wheel`, `worm_drive` (the two placed meshing), `worm_diameter`, `worm_distance` |
+| [gears/planetary.kup](gears/README.md#planetarykup) | `planetary_set` (sun, planets, ring and a carrier with pins, placed and checked), `planetary_ratio` |
+| [motion/pulley.kup](motion/README.md#pulleykup) | `gt2_pulley`, `gt2_idler`, `gt2_belt`, `gt2_belt_loop`, `gt2_belt_length`, `gt2_pitch_diameter`, `gt2_outer_diameter`, `gt2_profile`: GT2 2 mm timing pulleys and belts |
+| [motion/sprocket.kup](motion/README.md#sprocketkup) | `sprocket`, `sprocket_profile`, `sprocket_pitch_diameter`, `sprocket_outer_diameter`, `chain_spec`: roller chain sprockets for 04C/25, 06C/35, 08A/40, 05B, 06B and 08B in [chain.json](motion/chain.json) |
+| [motion/leadscrew.kup](motion/README.md#leadscrewkup) | `lead_screw`, `lead_screw_nut`, `lead_screw_nut_mount`: the T8 lead screw (lead 2 or 8) and its flanged brass nut |
+| [motion/rail.kup](motion/README.md#railkup) | `mgn_rail`, `mgn_carriage`, `mgn_rail_mount_holes`, `mgn_hole_positions`, `mgn_spec`: MGN7 to MGN15 rails and their C and H carriages in [mgn.json](motion/mgn.json) |
+| [motion/coupler.kup](motion/README.md#couplerkup) | `rigid_coupler`, `flexible_coupler` (a helical beam coupler): a bore per side, with set screws |
 | [joints/hinge.kup](joints/README.md#hingekup) | `knuckle_hinge` (prints in place), `living_hinge` |
 | [joints/snap.kup](joints/README.md#snapkup) | `cantilever_snap`, `snap_slot`, `dovetail`, `dovetail_socket` |
 | [enclosures/box.kup](enclosures/README.md#boxkup) | `project_box` (with its lid), `finger_joint_box` (panels to cut) |
 | [batteries/battery.kup](batteries/README.md#batterykup) | `battery`, `battery_holder`: coin and cylindrical cells in [batteries.json](batteries/batteries.json) |
 | [boards/board.kup](boards/README.md#boardkup) | `board_outline`, `board_holes`, `board_standoffs`: Arduino and Raspberry Pi in [boards.json](boards/boards.json) |
+| [connectors/cutout.kup](connectors/README.md#cutoutkup) | `panel_cutout`, `cutout_outline`, `cutout_spec`: USB-C (and its plug's overmold), micro-USB, USB-A, microSD, barrel jack, toggle, 12/16 mm switches in [panel.json](connectors/panel.json) |
+| [connectors/standoff.kup](connectors/README.md#standoffkup) | `standoff`, `standoffs`: PCB posts with a heat-set insert pocket or a tap hole |
 | [extrusions/extrusion.kup](extrusions/README.md#extrusionkup) | `t_slot_profile`, `t_slot_extrusion`, `t_nut`, `corner_bracket`: the 20 and 30 series |
+| [hardware/magnet.kup](hardware/README.md#magnetkup) | `disc_magnet`, `block_magnet`, `magnet_pocket`, `block_magnet_pocket`: NdFeB magnets and their press-fit or glue pockets |
+| [hardware/oring.kup](hardware/README.md#oringkup) | `oring`, `oring_gland`, `oring_face_groove`, `oring_piston_groove`, `oring_rod_groove`, `oring_cross_sections`: O-rings and their glands by Parker's squeeze and fill rules; cross-sections in [oring.json](hardware/oring.json) |
+| [hardware/pins.kup](hardware/README.md#pinskup) | `dowel_pin`, `dowel_hole`, `circlip`, `circlip_groove`, `compression_spring`, `pin_spec`, `pin_sizes`: ISO 8734 dowels, DIN 471/472 circlips in [pins.json](hardware/pins.json), a spring for show |
+| [printing/gridfinity.kup](printing/README.md#gridfinitykup) | `gridfinity_bin` (dividers, label shelf, magnet holes), `gridfinity_baseplate` |
+| [printing/knurl.kup](printing/README.md#knurlkup) | `knurl_profile`, `knurled_cylinder` (straight or diamond), `knurled_knob` |
+| [printing/fit.kup](printing/README.md#fitkup) | `fit_test_peg`, `fit_test_plate` (labelled stepped clearances), `captive_nut_pocket` (bridge layer, pause or side slot) |
+| [plumbing/pipe.kup](plumbing/README.md#pipekup) | `pipe`, `pipe_elbow`, `pipe_tee`, `pipe_flange`, `hose_barb`, `flange_spec`, `flange_sizes`: EN 1092-1 PN16 flanges in [flanges.json](plumbing/flanges.json) |
 
 ## Conventions
 

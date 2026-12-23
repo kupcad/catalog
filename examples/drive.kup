@@ -1,0 +1,38 @@
+# @title Catalog: drive
+# @description Two NEMA 17s under a plate: one turns a GT2 pulley and a belt round an idler,
+#   the other a lead screw through a coupler, its brass nut on it; an MGN12 rail with its
+#   carriage along the plate
+
+import { flexible_coupler, lead_screw, lead_screw_nut, gt2_pulley, gt2_idler, gt2_belt_loop, mgn_rail, mgn_carriage, mgn_rail_mount_holes, nema_motor, nema_mount_holes } from "../main.kup"
+
+belt_motor = [30, 30]
+idler_at = [130, 30]
+screw_motor = [170, 45]
+rail_y = 70
+# The pulley sits 8 mm up the shaft: its teeth run from z = 16 to 23, and the idler's with them
+pulley_z = 8
+belt_z = pulley_z + 7 + 1 + 0.5
+
+plate = cube(x: 200, y: 80, z: 5)
+plate = plate - nema_mount_holes("NEMA17", 5).translate(belt_motor[0], belt_motor[1], 0)
+plate = plate - nema_mount_holes("NEMA17", 5).translate(screw_motor[0], screw_motor[1], 0)
+plate = plate - mgn_rail_mount_holes("MGN12", 150, 4).translate(20, rail_y, 5)
+plate = plate - cylinder(d: 5, h: 7, segments: 36).translate(idler_at[0], idler_at[1], -1)
+
+axle = cylinder(d: 4.9, h: 22, segments: 36).translate(idler_at[0], idler_at[1], 0)
+idler_z = pulley_z + 7
+
+assemble(name: "drive", parts: [
+  plate.named("plate").material(color: "#5b6470", density: 2.7),
+  nema_motor("NEMA17").translate(belt_motor[0], belt_motor[1], 0),
+  gt2_pulley(20, bore: 5).translate(belt_motor[0], belt_motor[1], pulley_z),
+  gt2_idler(teeth: 20, bore: 5).translate(idler_at[0], idler_at[1], idler_z),
+  axle.named("idler axle").material(color: "#9aa0a6", density: 7.85),
+  gt2_belt_loop(20, 20, idler_at[0] - belt_motor[0]).translate(belt_motor[0], belt_motor[1], belt_z),
+  nema_motor("NEMA17").translate(screw_motor[0], screw_motor[1], 0),
+  flexible_coupler(5, 8).translate(screw_motor[0], screw_motor[1], 14),
+  lead_screw(150).translate(screw_motor[0], screw_motor[1], 27),
+  lead_screw_nut.translate(screw_motor[0], screw_motor[1], 100),
+  mgn_rail("MGN12", 150).translate(20, rail_y, 5),
+  mgn_carriage("MGN12", :h).translate(80, rail_y, 5),
+])

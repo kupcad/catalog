@@ -1,0 +1,155 @@
+# Planetary (epicyclic) gear sets: a sun gear in the middle, planets round it, a ring gear
+# round them, and a carrier holding the planets on pins, all of one module, from gear.kup's
+# spur and ring gears. The set stands on z = 0: the carrier plate on z = 0, the gears above it.
+
+import { segments_for } from "../math.kup"
+import { pitch_radius, outer_radius, root_radius, spur_gear, ring_gear } from "./gear.kup"
+
+# @doc The ratio of a planetary set with its ring held: the sun turns `1 + ring / sun` times
+#   for each turn of the carrier.
+# @param sun_teeth The sun's teeth
+# @param ring_teeth The ring's teeth
+# @return A Number
+# @example
+#   planetary_ratio(12, 36)   # 4
+def planetary_ratio(sun_teeth, ring_teeth)
+  1 + ring_teeth.to_f / sun_teeth
+end
+
+# @doc A planetary set placed: the sun on the z axis, `planets` planets evenly round it (the
+#   first on +x), the ring round them, each turned to mesh, all standing `gap` above a
+#   carrier plate on z = 0 whose pins run up through the planets' bores. The teeth must
+#   follow two rules, else an ArgumentError names the one broken: the ring has the sun's
+#   teeth plus twice a planet's, and the sun's and ring's teeth together divide by the
+#   planets, so they sit evenly; the planets must also clear each other.
+# @param mod The module
+# @param sun_teeth The sun's teeth
+# @param planet_teeth Each planet's teeth
+# @param ring_teeth The ring's teeth, `sun_teeth + 2 * planet_teeth`
+# @param planets How many planets, 2 or more
+# @param thickness The gears', along z
+# @param pin The carrier's pins' diameter; the planets' bores are `clearance` wider
+# @param clearance Between a pin and its planet's bore
+# @param sun_bore The sun's shaft hole, 0 for none
+# @param plate The carrier plate's thickness
+# @param gap Between the plate and the gears
+# @param rim The ring's, beyond its pitch circle
+# @param backlash As `spur_gear`
+# @return A Map, `{ sun:, planets: [...], ring:, carrier: }`, of Solids
+# @example
+#   set = planetary_set(mod: 1, sun_teeth: 12, planet_teeth: 12, ring_teeth: 36, planets: 3, thickness: 6)
+#   assemble(name: "planetary", parts: [set[:sun], set[:ring], set[:carrier]] + set[:planets])
+def planetary_set(mod:, sun_teeth:, planet_teeth:, ring_teeth:, planets:, thickness:, pin: 3, clearance: 0.3, sun_bore: 0, plate: 3, gap: 0.5, rim: 3, backlash: 0.2)
+  unless ring_teeth == sun_teeth + 2 * planet_teeth
+    raise(
+      ArgumentError,
+      "the ring needs the sun's teeth plus twice a planet's, #{sun_teeth} + 2 * #{planet_teeth} = #{sun_teeth + 2 * planet_teeth}, not #{ring_teeth}",
+    )
+  end
+  unless planets.is_a?(Number) && planets.integer? && planets >= 2
+    raise(ArgumentError, "a planetary set has 2 or more planets, not #{planets}")
+  end
+  unless (sun_teeth + ring_teeth) % planets == 0
+    raise(
+      ArgumentError,
+      "#{planets} planets sit evenly only when the sun's and ring's teeth together (#{sun_teeth + ring_teeth}) divide by #{planets}",
+    )
+  end
+  orbit = pitch_radius(mod, sun_teeth) + pitch_radius(mod, planet_teeth)
+  # Two neighbours' centres are 2 * orbit * sin(180 / planets) apart; their tips must clear
+  unless 2 * orbit * Math.sind(180.0 / planets) > 2 * outer_radius(mod, planet_teeth) + mod / 2
+    raise(
+      ArgumentError,
+      "#{planets} planets of #{planet_teeth} teeth overlap round a #{sun_teeth}-tooth sun; fewer planets or a bigger sun",
+    )
+  end
+  bore = pin + clearance
+  unless bore < 2 * root_radius(mod, planet_teeth) - 2
+    raise(
+      ArgumentError,
+      "a #{pin} mm pin leaves under 1 mm round its bore in a #{planet_teeth}-tooth planet",
+    )
+  end
+  z0 = plate + gap
+  sun = spur_gear(
+    mod: mod,
+    teeth: sun_teeth,
+    thickness: thickness,
+    bore: sun_bore,
+    backlash: backlash,
+  )
+  planet = spur_gear(
+    mod: mod,
+    teeth: planet_teeth,
+    thickness: thickness,
+    bore: bore,
+    backlash: backlash,
+  )
+  ring = ring_gear(mod: mod, teeth: ring_teeth, thickness: thickness, rim: rim, backlash: backlash)
+  # A planet at `angle` meets the sun at its own `angle + 180`: where the sun is `angle *
+  # sun / 360` teeth round (a tooth at a whole number), the planet's space must be
+  placed = (0...planets).map do |i|
+    angle = i * 360.0 / planets
+    turn = angle + 180 - (0.5 - angle * sun_teeth / 360.0) * 360.0 / planet_teeth
+    planet.rotate(turn).translate(orbit * Math.cosd(angle), orbit * Math.sind(angle), z0)
+  end
+  # The ring's spaces are centred where gear.kup's ring has them, one on +x; the first planet's
+  # tooth on +x must meet one, and the assembly rule brings every other planet's round too
+  ring_turn = (planet_teeth / 2.0 - 0.5) * 360.0 / ring_teeth
+  pins = (0...planets).map do |i|
+    angle = i * 360.0 / planets
+    cylinder(d: pin, h: gap + thickness, segments: segments_for(pin)).translate(
+      orbit * Math.cosd(angle),
+      orbit * Math.sind(angle),
+      plate,
+    )
+  end
+  disc = cylinder(r: orbit + bore / 2 + 3, h: plate, segments: segments_for(2 * orbit))
+  {
+    sun: sun.translate(z: z0),
+    planets: placed,
+    ring: ring.rotate(ring_turn).translate(z: z0),
+    carrier: union([disc] + pins).named("#{planets}-planet carrier"),
+  }
+end
+
+export { planetary_ratio, planetary_set }
+
+test("a planetary set's ratio and rules") do
+  assert_near(planetary_ratio(12, 36), 4)
+  refused = ->(options) {
+    begin
+      planetary_set(mod: 1, thickness: 4, **options)
+      nil
+    rescue ArgumentError => e
+      e.message
+    end
+  }
+  ring = refused.call({ sun_teeth: 12, planet_teeth: 12, ring_teeth: 38, planets: 3 })
+  assert(ring.include?("the ring needs the sun's teeth plus twice a planet's"), ring)
+  even = refused.call({ sun_teeth: 13, planet_teeth: 12, ring_teeth: 37, planets: 3 })
+  assert(even.include?("divide by 3"), even)
+  crowded = refused.call({ sun_teeth: 12, planet_teeth: 24, ring_teeth: 60, planets: 6 })
+  assert(crowded.include?("overlap"), crowded)
+end
+
+test("a planetary set's planets mesh with the sun and the ring, on the carrier's pins") do
+  set = planetary_set(
+    mod: 1,
+    sun_teeth: 14,
+    planet_teeth: 10,
+    ring_teeth: 34,
+    planets: 4,
+    thickness: 4,
+  )
+  assert_equal(set[:planets].size, 4)
+  set[:planets].each do |p|
+    assert(!p.intersects?(set[:sun]), "a planet clears the sun")
+    assert(!p.intersects?(set[:ring]), "and the ring")
+    assert(!p.intersects?(set[:carrier]), "and turns on its pin")
+    assert(p.min_gap(set[:sun], 1) < 0.5, "touching the sun within the backlash")
+  end
+  assert(set[:ring].min_gap(set[:planets][2], 1) < 0.5, "and the ring")
+  assert_near(set[:sun].bbox.min[2], 3.5)
+  assert_near(set[:carrier].bbox.min[2], 0)
+end

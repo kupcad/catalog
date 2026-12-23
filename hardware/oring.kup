@@ -1,0 +1,176 @@
+# O-rings and the glands (grooves) they seal in. oring.json lists the common cross-sections:
+# AS568's (the -0xx to -4xx series, 1.78 to 6.99 mm, the same as ISO 3601-1 class A), ISO
+# 3601-1 class B's metric ones (1.8 to 7, as DIN 3771) and the plain metric sizes sold by
+# the box (1 to 5). An O-ring is named by its inner diameter and its cross-section.
+#
+# A gland is sized by the rules of thumb in the Parker O-Ring Handbook (ORD 5700): the groove
+# is shallower than the cross-section by the squeeze, 20 to 30 % for a static face seal (25 %
+# here), about 20 % for a static radial seal (a piston or a rod; 10 to 20 % when it moves),
+# and wide enough that the ring fills about 75 % of the groove's section (85 % at most),
+# room for it to swell and for the squeeze to push it sideways. A ring on a piston is
+# stretched onto the groove's root by 1 to 5 % (2 % is a good aim): pick the ring whose inner
+# diameter is that much under the root. These are the handbook's starting points, not its
+# tables: the radial gland here leaves out the diametral clearance between the piston and
+# the bore, so check a pressure seal against the handbook's tables for the size in hand.
+
+import { segments_for } from "../math.kup"
+import sections from "./oring.json"
+
+NBR = { color: "#1e1e1e", density: 1.2 }
+
+# @doc The common O-ring cross-sections of a series, in mm.
+# @param series `"AS568"`, `"ISO 3601"` or `"metric"`
+# @return An Array of Numbers
+# @example
+#   oring_cross_sections("AS568")   # [1.78, 2.62, 3.53, 5.33, 6.99]
+def oring_cross_sections(series)
+  unless series.is_a?(String) && sections.key?(series)
+    raise(
+      ArgumentError,
+      "unknown O-ring series #{series.inspect}; the series: #{sections.keys.join(", ")}",
+    )
+  end
+  sections[series]
+end
+
+# @doc An O-ring lying on z = 0, its axis on z.
+# @param id The inner diameter
+# @param cs The cross-section, the cord's diameter
+# @return A Solid, named `O-ring 20 x 2.5`, of NBR rubber
+# @example
+#   oring(20, 2.5)
+def oring(id, cs)
+  unless id > 0 && cs > 0
+    raise(ArgumentError, "an O-ring's id and cross-section must be greater than zero")
+  end
+  torus(major_r: (id + cs) / 2, minor_r: cs / 2, segments: segments_for(id + 2 * cs))
+    .translate(z: cs / 2)
+    .named("O-ring #{id} x #{cs}")
+    .material(**NBR)
+end
+
+# @doc A gland's depth and width for a cross-section: the depth `cs × (1 - squeeze)`, the
+#   width what makes the ring's section `fill` of the groove's.
+# @param cs The cross-section
+# @param squeeze The share of the cross-section the ring is squeezed by, 0.25 for a face seal
+# @param fill The share of the groove's section the ring fills, 0.75
+# @return A Map, `{ depth:, width: }`
+# @example
+#   oring_gland(2.5)[:depth]   # 1.875
+def oring_gland(cs, squeeze: 0.25, fill: 0.75)
+  unless squeeze > 0 && squeeze < 0.5
+    raise(ArgumentError, "an O-ring's squeeze must be between 0 and 0.5, got #{squeeze}")
+  end
+  unless fill > 0 && fill <= 0.9
+    raise(ArgumentError, "a gland's fill must be over 0 and at most 0.9, got #{fill}")
+  end
+  depth = cs * (1 - squeeze)
+  { depth:, width: Math::PI * cs * cs / 4 / (depth * fill) }
+end
+
+# @doc The groove for a face seal (a static axial seal, as a lid's), to subtract: a ring-shaped
+#   groove from z = 0 (the face) down, 1 mm above it, centred on the z axis. Under pressure
+#   from inside the ring sits against the groove's outer wall, so the groove's outside is the
+#   ring's; from outside, its inside is the ring's.
+# @param id The O-ring's inner diameter
+# @param cs The O-ring's cross-section
+# @param squeeze As `oring_gland`, 0.25
+# @param fill As `oring_gland`, 0.75
+# @param pressure `:internal` (the default) or `:external`
+# @return A Solid, to subtract
+# @example
+#   lid - oring_face_groove(40, 2.5).translate(30, 30, lid.bbox.z_max)
+def oring_face_groove(id, cs, squeeze: 0.25, fill: 0.75, pressure: :internal)
+  g = oring_gland(cs, squeeze: squeeze, fill: fill)
+  inner = 0
+  if pressure == :internal
+    inner = id + 2 * cs - 2 * g[:width]
+  elsif pressure == :external
+    inner = id
+  else
+    raise(ArgumentError, "pressure must be :internal or :external, got #{pressure.inspect}")
+  end
+  outer = inner + 2 * g[:width]
+  if inner <= 0
+    raise(ArgumentError, "the groove's width reaches the axis: the ring is too small for it")
+  end
+  ring = cylinder(d: outer, h: g[:depth] + 1, segments: segments_for(outer)) - cylinder(
+    d: inner,
+    h: g[:depth] + 3,
+    segments: segments_for(inner),
+  ).translate(z: -1)
+  ring.translate(z: -g[:depth])
+end
+
+# @doc The groove round a piston for its O-ring (a male gland), to subtract from the piston:
+#   standing on z = 0, `width` high, from the groove's root out to 1 mm past the bore.
+# @param bore The bore the piston runs in
+# @param cs The O-ring's cross-section
+# @param squeeze As `oring_gland`, 0.2 for a radial seal
+# @param fill As `oring_gland`, 0.75
+# @return A Solid, to subtract; its root diameter is `bore - 2 × depth`, the ring's inner
+#   diameter 1 to 5 % under that
+# @example
+#   piston - oring_piston_groove(30, 2.5).translate(z: 5)
+def oring_piston_groove(bore, cs, squeeze: 0.2, fill: 0.75)
+  g = oring_gland(cs, squeeze: squeeze, fill: fill)
+  root = bore - 2 * g[:depth]
+  unless root > 0
+    raise(ArgumentError, "the bore #{bore} is too small for a #{cs} O-ring")
+  end
+  cylinder(d: bore + 2, h: g[:width], segments: segments_for(bore + 2)) - cylinder(
+    d: root,
+    h: g[:width] + 2,
+    segments: segments_for(root),
+  ).translate(z: -1)
+end
+
+# @doc The groove in a bore for a rod's O-ring (a female gland), to subtract from the housing
+#   along with the bore: a disc standing on z = 0, `width` high, the groove's diameter.
+# @param rod The rod's diameter, about the ring's inner diameter
+# @param cs The O-ring's cross-section
+# @param squeeze As `oring_gland`, 0.2 for a radial seal
+# @param fill As `oring_gland`, 0.75
+# @return A Solid, to subtract; its diameter is `rod + 2 × depth`
+# @example
+#   housing - oring_rod_groove(8, 1.5).translate(z: 4)
+def oring_rod_groove(rod, cs, squeeze: 0.2, fill: 0.75)
+  g = oring_gland(cs, squeeze: squeeze, fill: fill)
+  d = rod + 2 * g[:depth]
+  cylinder(d: d, h: g[:width], segments: segments_for(d))
+end
+
+export { oring_cross_sections, oring, oring_gland, oring_face_groove, oring_piston_groove, oring_rod_groove }
+
+test("an O-ring is its inner diameter and cross-section, and the series are listed") do
+  r = oring(20, 2.5)
+  assert_near(r.bbox.size[0], 25, tolerance: 0.05)
+  assert_near(r.bbox.size[2], 2.5, tolerance: 0.05)
+  assert_near(r.bbox.z_min, 0, tolerance: 0.05)
+  assert_equal(oring_cross_sections("AS568")[0], 1.78)
+  refused = begin
+    oring_cross_sections("BS")
+    nil
+  rescue ArgumentError => e
+    e.message
+  end
+  assert_equal(refused, "unknown O-ring series \"BS\"; the series: AS568, ISO 3601, metric")
+end
+
+test("a gland is squeezed by its share and filled by its share") do
+  g = oring_gland(2, squeeze: 0.25, fill: 0.75)
+  assert_near(g[:depth], 1.5)
+  assert_near(Math::PI * 4 / 4 / (g[:depth] * g[:width]), 0.75)
+  face = oring_face_groove(20, 2)
+  assert_near(face.bbox.z_min, -1.5)
+  assert_near(face.bbox.size[0], 24, tolerance: 0.05)
+end
+
+test("a ring sits in a piston's groove and stands proud of it by the squeeze") do
+  g = oring_gland(2.5, squeeze: 0.2)
+  piston = cylinder(d: 29.8, h: 12, segments: 96) - oring_piston_groove(30, 2.5).translate(z: 4)
+  root = 30 - 2 * g[:depth]
+  ring = oring(root * 1.02, 2.5).translate(z: 4 + (g[:width] - 2.5) / 2)
+  assert(!piston.intersects?(ring), "the ring is in its groove")
+  assert(ring.bbox.size[0] > 30, "and proud of the bore, to be squeezed")
+end

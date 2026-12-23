@@ -1,0 +1,8 @@
+{
+  "DN15": {"pipe_od": 21.3, "d": 95,  "k": 65,  "holes": 4, "hole_d": 14, "bolt": "M12"},
+  "DN20": {"pipe_od": 26.9, "d": 105, "k": 75,  "holes": 4, "hole_d": 14, "bolt": "M12"},
+  "DN25": {"pipe_od": 33.7, "d": 115, "k": 85,  "holes": 4, "hole_d": 14, "bolt": "M12"},
+  "DN32": {"pipe_od": 42.4, "d": 140, "k": 100, "holes": 4, "hole_d": 18, "bolt": "M16"},
+  "DN40": {"pipe_od": 48.3, "d": 150, "k": 110, "holes": 4, "hole_d": 18, "bolt": "M16"},
+  "DN50": {"pipe_od": 60.3, "d": 165, "k": 125, "holes": 4, "hole_d": 18, "bolt": "M16"}
+}

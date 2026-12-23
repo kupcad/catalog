@@ -1,0 +1,122 @@
+# Printing aids: test pieces to tune a printer's fits, and a captive nut's pocket that prints
+# in place.
+#
+# A printed hole comes out smaller than drawn and a peg a little larger, by an amount each
+# printer, material and slicer has its own of. Print `fit_test_plate` and `fit_test_peg`,
+# push the peg into each hole and read the clearance off the one that fits as wanted (a press
+# fit, a slip fit, a free turn): that is the clearance to give the catalog's `fit:`,
+# `clearance:` and `tolerance:` parameters.
+
+import { screw_hole } from "../fasteners/hole.kup"
+import { fastener_spec } from "../fasteners/spec.kup"
+import { segments_for } from "../math.kup"
+import { hexagon } from "../shapes/sketch.kup"
+
+PLA = { color: "#6aa84f", density: 1.24 }
+
+# @doc A peg to try in `fit_test_plate`'s holes: a cylinder standing on z = 0, chamfered at
+#   the top to start it in a hole.
+# @param d The diameter, the plate's
+# @param h The height
+# @return A Solid, named `fit test peg 5`
+# @example
+#   fit_test_peg(d: 5)
+def fit_test_peg(d: 5, h: 10)
+  cylinder(d: d, h: h, segments: segments_for(d))
+    .intersection(cylinder(d1: d + 2 * h, d2: d - 1, h: h, segments: segments_for(d)))
+    .named("fit test peg #{d}")
+    .material(**PLA)
+end
+
+# @doc A plate with a row of holes along x, each `d` plus one of the clearances, the
+#   clearance engraved above it: standing on z = 0, its corner at the origin.
+# @param d The peg's diameter
+# @param clearances What each hole adds to `d`, in order along x
+# @param thickness The plate's thickness
+# @return A Solid, named `fit test plate 5`
+# @example
+#   fit_test_plate(d: 5, clearances: [0, 0.1, 0.2, 0.3, 0.4])
+def fit_test_plate(d: 5, clearances: [0, 0.1, 0.2, 0.3, 0.4], thickness: 4)
+  if clearances.empty?
+    raise(ArgumentError, "a fit test plate needs at least one clearance")
+  end
+  pitch = d + clearances.max + 5
+  hole_y = d / 2 + 4
+  plate = cube(x: pitch * clearances.size, y: d + 12, z: thickness, round_r: 1)
+  holes = (0...clearances.size).map { |i|
+    hole = d + clearances[i]
+    cylinder(d: hole, h: thickness + 2, segments: segments_for(hole)).translate(
+      pitch * (i + 0.5),
+      hole_y,
+      -1,
+    )
+  }
+  labels = (0...clearances.size).map { |i|
+    text(clearances[i].to_s, size: 3, font: :sans_bold, halign: :center, valign: :center)
+      .extrude(1.6)
+      .translate(pitch * (i + 0.5), d + 9, thickness - 0.6)
+  }
+  plate.difference(holes + labels).named("fit test plate #{d}").material(**PLA)
+end
+
+# @doc A captive nut's pocket, to subtract from a part `height` thick, printed in place: from
+#   z = 0 (the part's bottom) up, 1 mm past both faces. The screw's clearance hole runs up to a
+#   hex pocket for the nut at `at` (its floor's height), then stops: a layer of `layer` is
+#   left over the pocket, which the printer bridges cleanly where a round hole on a hexagon
+#   would sag, and the hole goes on above it. Pause the print at the pocket's roof, `at` +
+#   the nut's height + `tolerance`, drop the nut in and resume; push the screw through the
+#   layer. With `slot`, the pocket runs on along +x that far, to slide the nut in from the side
+#   instead.
+# @param size A metric size, `"M3"`
+# @param height The part's thickness
+# @param at The pocket's floor, above z = 0
+# @param layer The bridge layer left over the pocket, one layer
+# @param tolerance Added to the nut's width across the flats and its height
+# @param slot How far the pocket runs on along +x, to slide the nut in; 0 for none
+# @param fit The screw's clearance hole, as `screw_hole`
+# @return A Solid, to subtract
+# @example
+#   block - captive_nut_pocket("M3", 10, at: 4).translate(10, 10, 0)
+def captive_nut_pocket(size, height, at:, layer: 0.2, tolerance: 0.2, slot: 0, fit: :normal)
+  s = fastener_spec(size)
+  roof = at + s[:nut_m] + tolerance
+  unless at > 0 && roof + layer < height
+    raise(
+      ArgumentError,
+      "the nut's pocket must lie inside the part: at #{at}, its roof at #{roof} plus the layer in #{height}",
+    )
+  end
+  nut = hexagon(s[:nut_s] + tolerance)
+  if slot > 0
+    nut = nut.hull(nut.translate(x: slot))
+  end
+  below = screw_hole(size, at, fit: fit)
+  pocket = nut.extrude(roof - at).translate(z: at)
+  above = screw_hole(size, height - roof - layer, fit: fit).translate(z: roof + layer + 1)
+  below + pocket + above
+end
+
+export { fit_test_peg, fit_test_plate, captive_nut_pocket }
+
+test("a fit test plate's holes step by their clearances, labelled") do
+  plate = fit_test_plate(d: 5, clearances: [0, 0.2])
+  assert_near(plate.bbox.size[0], 2 * 10.2)
+  assert_equal(plate.genus, 2)
+  assert(!plate.contains?([5.1 + 10.2, 6.5 + 2.55, 2]), "the second hole is 5.2 across")
+  assert(plate.contains?([5.1 + 10.2, 6.5 + 2.65, 2]), "and no more")
+  peg = fit_test_peg(d: 5)
+  assert(!plate.intersects?(peg.translate(5.1 + 10.2, 6.5, -2)), "the peg goes in the loose one")
+end
+
+test("a captive nut's pocket holds the nut under a bridge layer") do
+  block = cube(x: 20, y: 20, z: 10) - captive_nut_pocket("M3", 10, at: 3).translate(10, 10, 0)
+  assert(!block.contains?([10, 10, 1]), "the screw's hole below")
+  assert(!block.contains?([12.5, 10, 4]), "the nut's pocket")
+  assert(block.contains?([10, 10, 5.7]), "the bridge layer over it")
+  assert(!block.contains?([10, 10, 8]), "the hole above")
+  nut = hexagon(5.5).extrude(2.4).translate(10, 10, 3.05)
+  assert(!block.intersects?(nut), "the nut sits in it")
+  slotted = cube(x: 20, y: 20, z: 10) - captive_nut_pocket("M3", 10, at: 3, slot: 15)
+    .translate(10, 10, 0)
+  assert(!slotted.contains?([19.5, 10, 4]), "the slot runs out of the side")
+end

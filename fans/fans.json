@@ -1,0 +1,10 @@
+{
+  "25":  {"frame": 25,  "thickness": 10, "hole_spacing": 20,   "hole_d": 2.9, "screw": "M2.5", "bore": 24,  "hub": 16},
+  "30":  {"frame": 30,  "thickness": 10, "hole_spacing": 24,   "hole_d": 3.3, "screw": "M3",   "bore": 27,  "hub": 17},
+  "40":  {"frame": 40,  "thickness": 10, "hole_spacing": 32,   "hole_d": 3.3, "screw": "M3",   "bore": 37,  "hub": 25},
+  "50":  {"frame": 50,  "thickness": 15, "hole_spacing": 40,   "hole_d": 4.3, "screw": "M4",   "bore": 48,  "hub": 25},
+  "60":  {"frame": 60,  "thickness": 15, "hole_spacing": 50,   "hole_d": 4.3, "screw": "M4",   "bore": 57,  "hub": 29},
+  "80":  {"frame": 80,  "thickness": 25, "hole_spacing": 71.5, "hole_d": 4.3, "screw": "M4",   "bore": 76,  "hub": 40},
+  "92":  {"frame": 92,  "thickness": 25, "hole_spacing": 82.5, "hole_d": 4.3, "screw": "M4",   "bore": 88,  "hub": 40},
+  "120": {"frame": 120, "thickness": 25, "hole_spacing": 105,  "hole_d": 4.3, "screw": "M4",   "bore": 116, "hub": 41}
+}

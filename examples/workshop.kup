@@ -1,0 +1,35 @@
+# @title Catalog: workshop
+# @description A Gridfinity bin with magnets in its feet on a baseplate, a knurled knob, a hose
+#   barb glued into a pipe elbow, and a piston with its O-ring in the groove
+
+import { disc_magnet, oring, oring_gland, oring_piston_groove, pipe_elbow, hose_barb, gridfinity_bin, gridfinity_baseplate, knurled_knob } from "../main.kup"
+
+# The bin in the baseplate's left cell, a 6 x 2 magnet in each of its foot's holes
+plate = gridfinity_baseplate(2, 1)
+bin = gridfinity_bin(1, 1, 3, divisions: [2, 1], label: true, magnets: true).translate(x: -21)
+magnets = [[-1, -1], [1, -1], [-1, 1], [1, 1]].map { |(sx, sy)|
+  disc_magnet(6, 2).translate(-21 + 13 * sx, 13 * sy, 0.2)
+}
+
+knob = knurled_knob(30, 14, size: "M5").translate(80, 0, 0)
+
+# A 90° elbow, its far end at (30, 0, 30) facing +x, and a barb for a 10 mm hose glued into it
+elbow = pipe_elbow(20, 2).translate(120, 0, 0)
+barb = hose_barb(10, base_d: 16).rotate(0, 90, 0).translate(120 + 30 - 8, 0, 30)
+
+# A piston for a 30 mm bore, its O-ring stretched 2 % onto the groove's root
+g = oring_gland(2.5, squeeze: 0.2)
+root = 30 - 2 * g[:depth]
+piston = cylinder(d: 29.8, h: 16, segments: 96) - oring_piston_groove(30, 2.5).translate(z: 8)
+ring = oring((root * 1.02).round(1), 2.5).translate(z: 8 + (g[:width] - 2.5) / 2)
+
+assemble(
+  name: "workshop",
+  parts: [plate, bin] + magnets + [
+    knob,
+    elbow,
+    barb,
+    piston.named("piston").translate(0, 60, 0),
+    ring.translate(0, 60, 0),
+  ],
+)

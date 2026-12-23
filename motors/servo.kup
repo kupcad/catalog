@@ -1,0 +1,138 @@
+# Hobby servos (servos.json): the body for an assembly, and the cutout a mount plate needs.
+# The columns, in millimetres: `x` and `y` the case's length and width, `case_h` the case's
+# height to the top of the gear cover, `top_d` and `top_h` the boss round the output shaft,
+# `height` the whole servo's height to the spline's top, `spline_d` the output spline,
+# `shaft_from_end` the spline's centre from the case's near end, `ear_span` the mounting ears
+# end to end, `ear_z` the ears' underside above the case's bottom, `ear_t` their thickness,
+# `hole_spacing` the ear holes' centres along x, `hole_rows` their spacing across (0 for one
+# hole an ear), `hole_d` the ear holes, `screw` the screw they take, `mass` in grams.
+# `x`, `y`, `height` and `mass` are TowerPro's datasheets (SG90 22.2 x 11.8 x 31, 9 g; MG90S
+# 22.8 x 12.2 x 28.5, 13.4 g; MG996R 40.7 x 19.7 x 42.9, 55 g); the ears, the holes and the
+# spline's place are measured, not published, and vary between makers by a few tenths: check
+# them against the servo in hand.
+
+import { fastener_spec } from "../fasteners/spec.kup"
+import { segments_for } from "../math.kup"
+import servos from "./servos.json"
+
+# @doc The table's row for a servo.
+# @param name `"SG90"` and the rest of `servo_names`
+# @return A JsonObject of the row
+# @example
+#   servo_spec("SG90")[:hole_spacing]   # 27.8
+def servo_spec(name)
+  unless name.is_a?(String) && servos.key?(name)
+    raise(ArgumentError, "unknown servo #{name.inspect}; the servos: #{servo_names.join(", ")}")
+  end
+  servos[name]
+end
+
+# @doc The servos the table has.
+# @return An Array of Strings
+def servo_names
+  servos.keys
+end
+
+# @doc A hobby servo's body, for an assembly: the ears' underside on z = 0 (where it sits on
+#   a mount plate), the case hanging below, the output spline on the z axis going up, the
+#   case running along +x from it.
+# @param name `"SG90"`, `"MG90S"` or `"MG996R"`
+# @return A Solid, named `SG90 servo`, weighing the datasheet's mass
+# @example
+#   servo("SG90").translate(z: plate_thickness)
+def servo(name)
+  s = servo_spec(name)
+  cx = s[:x] / 2 - s[:shaft_from_end]
+  bottom = -s[:ear_z]
+  case_body = cube(x: s[:x], y: s[:y], z: s[:case_h], center: true).translate(
+    cx,
+    0,
+    bottom + s[:case_h] / 2,
+  )
+  ears = cube(x: s[:ear_span], y: s[:y], z: s[:ear_t], center: true).translate(cx, 0, s[:ear_t] / 2)
+  holes = servo_hole_places(s).map do |at|
+    cylinder(d: s[:hole_d], h: s[:ear_t] + 2, segments: segments_for(s[:hole_d])).translate(
+      at[0],
+      at[1],
+      -1,
+    )
+  end
+  top = bottom + s[:case_h]
+  boss = cylinder(d: s[:top_d], h: s[:top_h], segments: segments_for(s[:top_d])).translate(z: top)
+  spline = cylinder(
+    d: s[:spline_d],
+    h: s[:height] - s[:case_h] - s[:top_h],
+    segments: segments_for(s[:spline_d]),
+  ).translate(z: top + s[:top_h])
+  body = (case_body + ears + boss + spline).difference(holes)
+  body.named("#{name} servo").material(color: s[:color], density: s[:mass] / (body.volume / 1000))
+end
+
+# @doc The cutout a mount plate `depth` thick needs for a servo dropped in from above, its
+#   ears resting on the plate: the case's window and the ear screws' holes, from z = 0 up,
+#   1 mm past both faces, placed as `servo` is (the spline on the z axis).
+# @param name `"SG90"`
+# @param depth The plate's thickness
+# @param clearance Added all round the case's window
+# @param screws `:tap` for the holes a servo's self-tapping screws bite into (the screw's
+#   tap drill), `:through` for clearance holes and a nut below
+# @return A Solid, to subtract
+# @example
+#   plate - servo_cutout("SG90", 3).translate(20, 15, 0)
+def servo_cutout(name, depth, clearance: 0.5, screws: :tap)
+  s = servo_spec(name)
+  screw = fastener_spec(s[:screw])
+  hole_d = case screws
+  when :tap
+    screw[:tap]
+  when :through
+    screw[:normal]
+  else
+    raise(ArgumentError, "servo_cutout screws must be :tap or :through, got #{screws.inspect}")
+  end
+  cx = s[:x] / 2 - s[:shaft_from_end]
+  window = cube(x: s[:x] + 2 * clearance, y: s[:y] + 2 * clearance, z: depth + 2, center: true)
+    .translate(cx, 0, depth / 2)
+  holes = servo_hole_places(s).map do |at|
+    cylinder(d: hole_d, h: depth + 2, segments: segments_for(hole_d)).translate(at[0], at[1], -1)
+  end
+  holes.reduce(window) { |all, h| all + h }
+end
+
+# The ear holes' centres, the spline on the origin.
+private def servo_hole_places(s)
+  cx = s[:x] / 2 - s[:shaft_from_end]
+  half = s[:hole_spacing] / 2
+  ys = s[:hole_rows] > 0 ? [-s[:hole_rows] / 2, s[:hole_rows] / 2] : [0]
+  [cx - half, cx + half].map { |x| ys.map { |y| [x, y] } }.flatten(1)
+end
+
+export { servo_spec, servo_names, servo, servo_cutout }
+
+test("an SG90 hangs below its ears, its spline on the axis and its case along +x") do
+  m = servo("SG90")
+  assert_near(m.bbox.z_min, -15.9)
+  assert_near(m.bbox.z_max, 31 - 15.9)
+  assert_near(m.bbox.size[0], 32.2, tolerance: 0.01)
+  assert_near(m.bbox.x_min, 11.1 - 5.9 - 16.1, tolerance: 0.01)
+  assert(m.contains?([0, 0, 31 - 15.9 - 0.5]), "the spline")
+  assert(!m.contains?([11.1 - 5.9 + 13.9, 0, 1]), "an ear's hole")
+  assert_near(m.mass, 9, tolerance: 0.01)
+end
+
+test("a servo's cutout takes the case and leaves the ears' screws a web to bite") do
+  cx = 40.7 / 2 - 10
+  plate = cube(x: 70, y: 40, z: 3, center: true).translate(cx, 0, 1.5) - servo_cutout("MG996R", 3)
+  assert_equal(plate.genus, 5)
+  assert(!plate.contains?([cx + 20.5, 0, 1.5]), "the window, with its clearance")
+  assert(plate.contains?([cx + 21.5, 0, 1.5]), "the web between window and holes")
+  assert(!plate.contains?([cx + 24.75, 5, 1.5]), "an ear hole")
+  assert(!servo("MG996R").translate(z: 3).intersects?(plate), "the servo drops in")
+  refused = begin
+    servo_cutout("SG90", 3, screws: :glue)
+    nil
+  rescue ArgumentError => e
+    e.message
+  end
+  assert_equal(refused, "servo_cutout screws must be :tap or :through, got :glue")
+end

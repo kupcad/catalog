@@ -1,0 +1,106 @@
+# Neodymium (NdFeB) magnets: discs and blocks as parts, and the pockets that hold them.
+# Magnets are sold by their size, not a standard: give the one in hand (6 x 2 and 6 x 3 discs,
+# 10 x 5 x 2 blocks are common; Gridfinity's is a 6 x 2 disc). A press fit in a printed pocket
+# wants the hole about 0.1 mm over the magnet; a glued one about 0.3 mm, room for the glue:
+# tune them for your printer with `fit_test_plate` (printing/fit.kup).
+
+import { segments_for } from "../math.kup"
+
+NDFEB = { color: "#b8bcc2", density: 7.5 }
+MAGNET_FITS = { press: 0.1, glue: 0.3 }
+
+# @doc A disc magnet standing on z = 0, its axis on z.
+# @param d The diameter
+# @param h The thickness
+# @return A Solid, named `6x2 disc magnet`, of NdFeB
+# @example
+#   disc_magnet(6, 2)
+def disc_magnet(d, h)
+  cylinder(d: d, h: h, segments: segments_for(d))
+    .named("#{d}x#{h} disc magnet")
+    .material(**NDFEB)
+end
+
+# @doc A block magnet standing on z = 0, centred on the z axis.
+# @param x The length
+# @param y The width
+# @param z The thickness, along z
+# @return A Solid, named `10x5x2 block magnet`, of NdFeB
+# @example
+#   block_magnet(10, 5, 2)
+def block_magnet(x, y, z)
+  cube(x: x, y: y, z: z, center: true)
+    .translate(z: z / 2)
+    .named("#{x}x#{y}x#{z} block magnet")
+    .material(**NDFEB)
+end
+
+# @doc The pocket a disc magnet goes in, to subtract: from z = 0 (the surface) down, 1 mm
+#   above it.
+# @param d The magnet's diameter
+# @param h The magnet's thickness
+# @param fit `:press` (0.1 mm over the diameter) or `:glue` (0.3 mm)
+# @param clearance Added to the diameter instead of the fit's, when given
+# @param depth How deep, the magnet's thickness plus 0.1 mm when left out, so it sits flush
+# @return A Solid, to subtract
+# @example
+#   plate - magnet_pocket(6, 2).translate(10, 10, plate.bbox.z_max)
+def magnet_pocket(d, h, fit: :press, clearance: nil, depth: nil)
+  hole = d + (clearance || fit_clearance(fit))
+  deep = depth || h + 0.1
+  cylinder(d: hole, h: deep + 1, segments: segments_for(hole)).translate(z: -deep)
+end
+
+# @doc The pocket a block magnet goes in, to subtract: from z = 0 (the surface) down, 1 mm
+#   above it, centred on the z axis.
+# @param x The magnet's length
+# @param y The magnet's width
+# @param z The magnet's thickness
+# @param fit `:press` or `:glue`, as `magnet_pocket`
+# @param clearance Added to the length and width instead of the fit's, when given
+# @param depth How deep, the thickness plus 0.1 mm when left out
+# @return A Solid, to subtract
+# @example
+#   plate - block_magnet_pocket(10, 5, 2).translate(20, 10, plate.bbox.z_max)
+def block_magnet_pocket(x, y, z, fit: :press, clearance: nil, depth: nil)
+  c = clearance || fit_clearance(fit)
+  deep = depth || z + 0.1
+  cube(x: x + c, y: y + c, z: deep + 1, center: true).translate(z: (deep + 1) / 2 - deep)
+end
+
+private def fit_clearance(fit)
+  unless MAGNET_FITS.key?(fit)
+    raise(ArgumentError, "a magnet's fit must be :press or :glue, got #{fit.inspect}")
+  end
+  MAGNET_FITS[fit]
+end
+
+export { disc_magnet, block_magnet, magnet_pocket, block_magnet_pocket }
+
+test("a disc magnet sits flush in its pocket, with the fit's clearance") do
+  m = disc_magnet(6, 2)
+  assert_near(m.bbox.size[0], 6, tolerance: 0.02)
+  assert_near(m.bbox.size[2], 2)
+  p = magnet_pocket(6, 2)
+  assert_near(p.bbox.size[0], 6.1, tolerance: 0.02)
+  assert_near(p.bbox.z_min, -2.1)
+  assert_near(magnet_pocket(6, 2, fit: :glue).bbox.size[0], 6.3, tolerance: 0.02)
+  plate = cube(x: 12, y: 12, z: 4) - p.translate(6, 6, 4)
+  assert(!plate.intersects?(m.translate(6, 6, 1.95)), "the magnet sits in its pocket")
+  refused = begin
+    magnet_pocket(6, 2, fit: :snug)
+    nil
+  rescue ArgumentError => e
+    e.message
+  end
+  assert_equal(refused, "a magnet's fit must be :press or :glue, got :snug")
+end
+
+test("a block magnet's pocket takes it") do
+  b = block_magnet(10, 5, 2)
+  assert_near(b.bbox.z_min, 0)
+  assert_equal(b.bbox.size, [10, 5, 2])
+  plate = cube(x: 20, y: 10, z: 4, center: true).translate(z: 2) - block_magnet_pocket(10, 5, 2)
+    .translate(z: 4)
+  assert(!plate.intersects?(b.translate(z: 2)), "the block sits in its pocket")
+end

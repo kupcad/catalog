@@ -1,0 +1,224 @@
+# Worms and worm wheels. A worm is a screw whose thread, seen along its axis, is a rack's
+# tooth: straight flanks at the pressure angle (DIN 3975's ZA worm), its axial pitch
+# `PI * mod`, its lead `starts` pitches, one per thread start. It stands on z = 0, its axis
+# on +z, drawn as a twisted extrusion (threads/thread.kup's way): its section across the
+# axis is a cam whose radius follows the rack tooth round, twisted one lead per turn.
+#
+# Approximated: the wheel is a helical gear (gear.kup's involute twisted to the worm's lead
+# angle, the same hand), not a throated wheel hobbed by the worm, so it touches the worm at
+# points, not along lines. Fine for light loads and printing; keep the wheel thin, about the
+# worm's diameter or less.
+
+import { segments_for } from "../math.kup"
+import { pitch_radius } from "./gear.kup"
+import { helical_gear, helix_twist } from "./helical.kup"
+
+HANDS = [:right, :left]
+
+# Layers of the thread per turn: a chord error under 0.06 mm at a 15 mm radius
+WORM_SLICES = 36
+
+# @doc A worm's pitch diameter from its module, starts and lead angle: the lead
+#   `starts * PI * mod` climbs `lead_angle` round the pitch circle, so
+#   `d = starts * mod / tan(lead_angle)`.
+# @param mod The axial module
+# @param starts How many thread starts
+# @param lead_angle The thread's angle to the plane across the axis, in degrees
+# @return A Number
+# @example
+#   worm_diameter(1, 1, 5)   # 11.43
+def worm_diameter(mod, starts, lead_angle)
+  unless lead_angle > 0 && lead_angle < 45
+    raise(ArgumentError, "a lead angle of #{lead_angle}° is out of 0 to 45")
+  end
+  starts * mod / Math.tand(lead_angle)
+end
+
+# @doc The distance between a worm's axis and its wheel's: the worm's pitch radius plus the
+#   wheel's.
+# @param mod The module
+# @param wheel_teeth The wheel's teeth
+# @param starts The worm's starts
+# @param lead_angle The worm's lead angle
+# @return A Number
+# @example
+#   worm_distance(1, 30, 1, 5)
+def worm_distance(mod, wheel_teeth, starts, lead_angle)
+  worm_diameter(mod, starts, lead_angle) / 2 + pitch_radius(mod, wheel_teeth)
+end
+
+# @doc A worm standing on z = 0, its axis on +z: a thread of rack teeth (straight flanks
+#   at `pressure_angle`, a module above the pitch circle and 1.25 below) wound at
+#   `lead_angle`, a tooth's middle on +x at z = 0.
+# @param mod The axial module, the wheel's module
+# @param length Along z
+# @param starts How many thread starts, 1 or more; the ratio is the wheel's teeth over it
+# @param lead_angle The thread's angle at the pitch circle, in degrees; it sets the diameter (`worm_diameter`)
+# @param hand `:right` or `:left`, the wheel's too
+# @param bore The shaft hole's diameter, 0 for none
+# @param pressure_angle The flanks' angle in the axial section
+# @param backlash Taken off the thread's width at the pitch line
+# @return A Solid, named `1-start worm`
+# @example
+#   worm(mod: 1, length: 20, starts: 1, lead_angle: 5, bore: 3)
+def worm(mod:, length:, starts: 1, lead_angle: 5, hand: :right, bore: 0, pressure_angle: 20, backlash: 0.2)
+  unless HANDS.include?(hand)
+    raise(ArgumentError, "unknown hand #{hand.inspect}; the hands: :right, :left")
+  end
+  unless starts.is_a?(Number) && starts.integer? && starts >= 1
+    raise(ArgumentError, "a worm has 1 or more whole starts, not #{starts}")
+  end
+  pitch_r = worm_diameter(mod, starts, lead_angle) / 2
+  if bore > 0 && bore > 2 * (pitch_r - 1.25 * mod) - 2
+    raise(ArgumentError, "a bore of #{bore} leaves under 1 mm of wall below the thread's root")
+  end
+  lead = starts * Math::PI * mod
+  section = worm_section(mod, pitch_r, lead, pressure_angle, backlash)
+  w = section.helix(length, pitch: lead, slices: WORM_SLICES)
+  if hand == :left
+    w = w.mirror(0, 1, 0)
+  end
+  if bore > 0
+    w = w - cylinder(d: bore, h: length + 2, segments: segments_for(bore)).translate(z: -1)
+  end
+  w.named("#{starts}-start worm")
+end
+
+# @doc A worm wheel: a helical gear of the worm's module whose helix angle is the worm's
+#   lead angle, of the same hand, standing on z = 0, a tooth on +x at z = 0. It meshes with
+#   the worm across its axis at `worm_distance`; see `worm_drive` for the two placed.
+# @param mod The worm's axial module, the wheel's transverse one
+# @param teeth How many teeth
+# @param thickness Along z
+# @param lead_angle The worm's lead angle
+# @param hand The worm's hand
+# @param bore The shaft hole's diameter, 0 for none
+# @param pressure_angle As the worm's
+# @param backlash As `spur_gear`
+# @return A Solid, named `30-tooth worm wheel`
+# @example
+#   worm_wheel(mod: 1, teeth: 30, thickness: 6, lead_angle: 5, bore: 4)
+def worm_wheel(mod:, teeth:, thickness:, lead_angle: 5, hand: :right, bore: 0, pressure_angle: 20, backlash: 0.2)
+  helical_gear(
+    mod: mod,
+    teeth: teeth,
+    thickness: thickness,
+    helix_angle: lead_angle,
+    hand: hand,
+    bore: bore,
+    pressure_angle: pressure_angle,
+    backlash: backlash,
+  ).named("#{teeth}-tooth worm wheel")
+end
+
+# @doc A worm and its wheel placed meshing: the wheel standing on z = 0 on the z axis, the
+#   worm along x through the wheel's middle height, `worm_distance` away on -y, turned so a
+#   space of its thread meets the wheel's tooth.
+# @param mod The module
+# @param wheel_teeth The wheel's teeth
+# @param worm_length The worm's length, along x
+# @param thickness The wheel's, along z
+# @param starts The worm's starts
+# @param lead_angle The worm's lead angle
+# @param hand Both's hand
+# @param worm_bore The worm's shaft hole
+# @param wheel_bore The wheel's
+# @return A Map, `{ worm:, wheel: }`, of two Solids
+# @example
+#   drive = worm_drive(mod: 1, wheel_teeth: 30, worm_length: 20, thickness: 6)
+#   assemble(name: "worm drive", parts: [drive[:worm], drive[:wheel]])
+def worm_drive(mod:, wheel_teeth:, worm_length:, thickness:, starts: 1, lead_angle: 5, hand: :right, worm_bore: 0, wheel_bore: 0)
+  wheel = worm_wheel(
+    mod: mod,
+    teeth: wheel_teeth,
+    thickness: thickness,
+    lead_angle: lead_angle,
+    hand: hand,
+    bore: wheel_bore,
+  )
+  # The wheel's tooth turned to face the worm (-y) at its middle height
+  wheel = wheel.rotate(-90 - helix_twist(mod, wheel_teeth, lead_angle, hand) * thickness / 2)
+  w = worm(
+    mod: mod,
+    length: worm_length,
+    starts: starts,
+    lead_angle: lead_angle,
+    hand: hand,
+    bore: worm_bore,
+  )
+  # Laid along x, the worm's +y (90° round) faces the wheel; at its middle, x = 0, it needs
+  # a space there, half a pitch off a tooth's middle: the thread at 90° and half its length
+  # up is `length / 2 -+ lead / 4` along from the tooth at 0° (right, left hand), turned
+  # round to half a pitch
+  lead = starts * Math::PI * mod
+  off = (Math::PI * mod / 2 - worm_length / 2) / lead * 360
+  w = w
+    .rotate(hand == :right ? 90 + off : 90 - off)
+    .translate(z: -worm_length / 2)
+    .rotate(0, 90, 0)
+    .translate(0, -worm_distance(mod, wheel_teeth, starts, lead_angle), thickness / 2)
+  { worm: w, wheel: }
+end
+
+# The worm's cam: round the circle the radius follows the rack tooth through the lead,
+# `starts` teeth a turn, a tooth's middle at angle 0.
+private def worm_section(mod, pitch_r, lead, pressure_angle, backlash)
+  pitch = Math::PI * mod
+  lean = Math.tand(pressure_angle)
+  half = (pitch / 2 - backlash) / 2
+  starts = (lead / pitch).round
+  n = [segments_for(2 * (pitch_r + mod)) * 2, 48 * starts].max
+  points = (0...n).map do |i|
+    a = i * 360.0 / n
+    # Along the axis from the nearest tooth's middle, at this angle on z = 0
+    u = (a / 360.0 * lead + pitch / 2) % pitch - pitch / 2
+    h = ((half - u.abs) / lean).clamp(-1.25 * mod, mod)
+    r = pitch_r + h
+    [r * Math.cosd(a), r * Math.sind(a)]
+  end
+  polygon(points)
+end
+
+export { worm_diameter, worm_distance, worm, worm_wheel, worm_drive }
+
+test("a worm's diameter follows its lead angle, and its thread a rack's depth") do
+  assert_near(worm_diameter(1, 1, 5), 1 / Math.tand(5))
+  assert_near(worm_distance(1, 30, 1, 5), 1 / Math.tand(5) / 2 + 15)
+  w = worm(mod: 1, length: 10, lead_angle: 5, bore: 3)
+  d = 1 / Math.tand(5)
+  assert_near(w.bbox.size[0], d + 2, tolerance: 0.1)
+  assert_near(w.bbox.size[2], 10)
+  assert_equal(w.genus, 1)
+  refused = begin
+    worm(mod: 1, length: 10, hand: :up)
+    nil
+  rescue ArgumentError => e
+    e.message
+  end
+  assert_equal(refused, "unknown hand :up; the hands: :right, :left")
+end
+
+test("a worm's thread climbs one lead a turn") do
+  w = worm(mod: 1, length: 12, starts: 2, lead_angle: 15)
+  r = worm_diameter(1, 2, 15) / 2
+  lead = 2 * Math::PI
+  # A tooth's middle on +x at z = 0, a pitch on, and a quarter turn round a quarter lead up
+  assert(w.contains?([r + 0.5, 0, 0.01]), "the thread on +x")
+  assert(!w.contains?([r + 0.5, 0, Math::PI / 2]), "a space half a pitch up")
+  assert(w.contains?([0, r + 0.5, lead / 4]), "a quarter turn, a quarter lead")
+end
+
+test("a worm meshes with its wheel") do
+  drive = worm_drive(mod: 1, wheel_teeth: 20, worm_length: 12, thickness: 5, lead_angle: 8)
+  assert(!drive[:worm].intersects?(drive[:wheel]), "the thread clears the teeth")
+  assert(drive[:worm].min_gap(drive[:wheel], 1) < 0.5, "and touches within the backlash")
+  left = worm_drive(
+    mod: 1,
+    wheel_teeth: 21,
+    worm_length: 12,
+    thickness: 5,
+    lead_angle: 8,
+    hand: :left,
+  )
+  assert(!left[:worm].intersects?(left[:wheel]), "a left hand pair too")
+end

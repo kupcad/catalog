@@ -1,0 +1,85 @@
+# PCB standoffs: a post standing on z = 0 with a hole at its top for the board's screw, a
+# heat-set insert's pocket or a tap drill hole, by the screw's metric size.
+
+import { insert_pocket, tap_hole } from "../fasteners/hole.kup"
+import { fastener_spec } from "../fasteners/spec.kup"
+import { segments_for } from "../math.kup"
+
+# @doc A standoff for a circuit board: a post standing on z = 0, centred on the z axis, with
+#   the screw's hole at its top, its floor at least 1 mm above z = 0.
+# @param size The board's screw, a metric size, `"M3"` (`:insert` takes up to M6)
+# @param height The post's height, the board's underside above the floor
+# @param d The post's diameter, twice the screw's (and the insert's plus 2 mm at least) when
+#   left out
+# @param hole `:insert` for a heat-set insert's pocket, `:tap` for a tap drill hole, `:none`
+# @param depth The hole's depth, the insert's length plus 1 mm or twice the screw's
+#   diameter when left out, no deeper than the post less 1 mm
+# @return A Solid, named `M3 standoff`, of PLA
+# @example
+#   floor + standoff("M3", 6).translate(10, 10, floor_top)
+def standoff(size, height, d: nil, hole: :insert, depth: nil)
+  screw = fastener_spec(size)
+  unless [:insert, :tap, :none].include?(hole)
+    raise(ArgumentError, "standoff hole must be :insert, :tap or :none, got #{hole.inspect}")
+  end
+  unless height > 0
+    raise(ArgumentError, "a standoff's height must be greater than zero, got #{height}")
+  end
+  least = hole == :insert ? screw[:insert_d] + 2 : 0
+  post_d = d || [screw[:d] * 2, least].max
+  post = cylinder(d: post_d, h: height, segments: segments_for(post_d))
+  post = case hole
+  when :insert
+    natural = depth || screw[:insert_l] + 1
+    post - insert_pocket(size, depth: [natural, height - 1].min).translate(z: height)
+  when :tap
+    post - tap_hole(size, [depth || screw[:d] * 2, height - 1].min).translate(z: height)
+  else
+    post
+  end
+  post.named("#{size} standoff").material(color: "#d9d9d9", density: 1.24)
+end
+
+# @doc Standoffs at the given places, standing on z = 0, united: one for each of a board's
+#   holes, from its drawing.
+# @param size The board's screw, `"M3"`
+# @param height The posts' height
+# @param places The holes' centres, `[[x, y], ...]`
+# @param d The posts' diameter, as `standoff`
+# @param hole `:insert`, `:tap` or `:none`, as `standoff`
+# @return A Solid
+# @example
+#   standoffs("M2.5", 5, [[3.5, 3.5], [61.5, 3.5], [3.5, 52.5], [61.5, 52.5]])
+def standoffs(size, height, places, d: nil, hole: :insert)
+  post = standoff(size, height, d: d, hole: hole)
+  places.map { |at| post.translate(at[0], at[1], 0) }.reduce { |all, p| all + p }
+end
+
+export { standoff, standoffs }
+
+test("a standoff's insert pocket runs down from its top and leaves a floor") do
+  s = standoff("M3", 8)
+  assert_near(s.bbox.size[2], 8, tolerance: 0.01)
+  assert_near(s.bbox.size[0], 6, tolerance: 0.02)
+  assert(!s.contains?([0, 0, 7]), "the pocket")
+  assert(!s.contains?([1.9, 0, 3]), "the pocket is the insert's width, 4 mm")
+  assert(s.contains?([0, 0, 1]), "its floor")
+  short = standoff("M3", 4)
+  assert(short.contains?([0, 0, 0.5]), "a short post keeps 1 mm of floor")
+  assert_equal(short.genus, 0)
+end
+
+test("a tapped standoff and a row of them") do
+  t = standoff("M2.5", 6, hole: :tap)
+  assert(!t.contains?([0, 0, 5]) && t.contains?([1.2, 0, 5]), "the tap drill hole")
+  row = standoffs("M2", 5, [[0, 0], [20, 0]], hole: :none)
+  assert_near(row.bbox.size[0], 24, tolerance: 0.02)
+  assert_near(row.volume, 2 * Math::PI * 4 * 5, tolerance: 2)
+  refused = begin
+    standoff("M3", 5, hole: :glue)
+    nil
+  rescue ArgumentError => e
+    e.message
+  end
+  assert_equal(refused, "standoff hole must be :insert, :tap or :none, got :glue")
+end

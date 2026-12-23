@@ -1,0 +1,140 @@
+# Helical and herringbone gears: gear.kup's involute spur profile extruded with a twist, so
+# each tooth runs round the gear as a helix. The module is the transverse one (in the plane
+# across the axis), so the section at z = 0 is the spur gear's and a helical gear sits at
+# `gear_distance` from its mate; the normal module, the tooth's size across the helix, is
+# `mod * cos(helix_angle)`. Two helical gears on parallel shafts mesh with opposite hands.
+
+import { pitch_radius, spur_gear } from "./gear.kup"
+
+HANDS = [:right, :left]
+
+# Layers of the twisted side per full turn: one every 3°, a chord error under 0.02 mm at a
+# 30 mm tip radius
+SLICES = 120
+
+# @doc How far a helical gear's section turns per mm along its axis, in degrees: a tooth's
+#   helix advances `tan(helix_angle)` along the pitch circle per mm, which is
+#   `tan(helix_angle) / pitch_radius` radians. Positive (counter-clockwise going up) for a
+#   right hand, negative for a left; two meshing gears' twists times their pitch radii are
+#   equal and opposite.
+# @param mod The transverse module
+# @param teeth How many teeth
+# @param helix_angle The teeth's angle to the axis at the pitch circle, in degrees
+# @param hand `:right` or `:left`
+# @return A Number, degrees per mm
+# @example
+#   helix_twist(2, 20, 20, :right)   # 1.04
+def helix_twist(mod, teeth, helix_angle, hand)
+  unless HANDS.include?(hand)
+    raise(ArgumentError, "unknown hand #{hand.inspect}; the hands: :right, :left")
+  end
+  unless helix_angle >= 0 && helix_angle < 60
+    raise(ArgumentError, "a helix angle of #{helix_angle}° is out of 0 to 60")
+  end
+  per_mm = Math.tand(helix_angle) / pitch_radius(mod, teeth) * 180 / Math::PI
+  hand == :right ? per_mm : -per_mm
+end
+
+# @doc A helical gear standing on z = 0, centred, a tooth on +x at z = 0: the spur gear's
+#   section twisted by `helix_twist` per mm. Its mate has the opposite hand and sits at
+#   `gear_distance(mod, teeth, mate_teeth)`, turned as a spur mate is.
+# @param mod The transverse module, as `spur_gear`'s; the normal module is `mod * cos(helix_angle)`
+# @param teeth How many teeth
+# @param thickness Along z
+# @param helix_angle The teeth's angle to the axis at the pitch circle, in degrees, 0 to 60
+# @param hand `:right` (the teeth turn counter-clockwise going up) or `:left`
+# @param bore The shaft hole's diameter, 0 for none
+# @param pressure_angle The transverse pressure angle, as `spur_gear`
+# @param backlash As `spur_gear`
+# @return A Solid, named `20-tooth helical gear`
+# @example
+#   helical_gear(mod: 2, teeth: 20, thickness: 8, helix_angle: 20, hand: :right, bore: 5)
+def helical_gear(mod:, teeth:, thickness:, helix_angle: 20, hand: :right, bore: 0, pressure_angle: 20, backlash: 0.2)
+  twist = helix_twist(mod, teeth, helix_angle, hand) * thickness
+  gear_section(mod, teeth, bore, pressure_angle, backlash)
+    .extrude(thickness, twist: twist, slices: SLICES)
+    .named("#{teeth}-tooth helical gear")
+end
+
+# @doc A herringbone (double helical) gear standing on z = 0: a helical gear of `hand` up to
+#   half its thickness and its mirror image above, so the two helices' thrusts cancel. Its
+#   mate has the opposite hand.
+# @param mod The transverse module
+# @param teeth How many teeth
+# @param thickness Along z, both halves
+# @param helix_angle As `helical_gear`
+# @param hand The lower half's hand, `:right` or `:left`
+# @param bore The shaft hole's diameter, 0 for none
+# @param pressure_angle As `helical_gear`
+# @param backlash As `spur_gear`
+# @return A Solid, named `20-tooth herringbone gear`
+# @example
+#   herringbone_gear(mod: 2, teeth: 20, thickness: 10, helix_angle: 30)
+def herringbone_gear(mod:, teeth:, thickness:, helix_angle: 30, hand: :right, bore: 0, pressure_angle: 20, backlash: 0.2)
+  half = thickness / 2
+  twist = helix_twist(mod, teeth, helix_angle, hand) * half
+  lower = gear_section(mod, teeth, bore, pressure_angle, backlash).extrude(
+    half,
+    twist: twist,
+    slices: SLICES,
+  )
+  (lower + lower.mirror(0, 0, 1).translate(z: thickness)).named("#{teeth}-tooth herringbone gear")
+end
+
+# The spur gear's section: its outline at mid height, bore and all.
+private def gear_section(mod, teeth, bore, pressure_angle, backlash)
+  spur_gear(
+    mod: mod,
+    teeth: teeth,
+    thickness: 2,
+    bore: bore,
+    pressure_angle: pressure_angle,
+    backlash: backlash,
+  ).slice(1)
+end
+
+export { helix_twist, helical_gear, herringbone_gear }
+
+test("meshing hands twist equal and opposite at the pitch circle") do
+  assert_near(helix_twist(2, 20, 20, :right), -helix_twist(2, 20, 20, :left))
+  assert_near(helix_twist(2, 20, 20, :right), Math.tand(20) / 20 * 180 / Math::PI)
+  # A 20 and a 12 tooth mate roll together: each one's twist times its pitch radius
+  assert_near(helix_twist(2, 20, 20, :right) * 20, -helix_twist(2, 12, 20, :left) * 12)
+  refused = begin
+    helix_twist(2, 20, 20, :up)
+    nil
+  rescue ArgumentError => e
+    e.message
+  end
+  assert_equal(refused, "unknown hand :up; the hands: :right, :left")
+end
+
+test("a helical gear's section at z = 0 is the spur gear's, and the top is turned") do
+  g = helical_gear(mod: 2, teeth: 20, thickness: 6, helix_angle: 20, bore: 5)
+  spur = spur_gear(mod: 2, teeth: 20, thickness: 6, bore: 5)
+  assert_near(g.bbox.size[2], 6)
+  assert_near(
+    (g.slice(0) - spur.slice(0)).area + (spur.slice(0) - g.slice(0)).area,
+    0,
+    tolerance: 0.05,
+  )
+  turn = helix_twist(2, 20, 20, :right) * 6
+  top = spur.rotate(turn).slice(5.99)
+  assert_near((g.slice(5.99) - top).area, 0, tolerance: 0.5)
+  assert_equal(g.genus, 1)
+end
+
+test("a right and a left hand gear mesh at their distance") do
+  a = helical_gear(mod: 2, teeth: 20, thickness: 6, hand: :right)
+  b = helical_gear(mod: 2, teeth: 12, thickness: 6, hand: :left).rotate(180 / 12.0).translate(x: 32)
+  assert(!a.intersects?(b), "the teeth clear each other all the way up")
+  assert(a.min_gap(b, 1) < 0.5, "and touch within the backlash")
+end
+
+test("a herringbone gear's halves turn back to the section they started from") do
+  g = herringbone_gear(mod: 2, teeth: 16, thickness: 8)
+  assert_near(g.bbox.size[2], 8)
+  spur = spur_gear(mod: 2, teeth: 16, thickness: 8)
+  assert_near((g.slice(7.99) - spur.slice(7.99)).area, 0, tolerance: 0.5)
+  assert((g.slice(4) - spur.slice(4)).area > 1, "and are turned in the middle")
+end

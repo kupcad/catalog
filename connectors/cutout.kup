@@ -1,0 +1,104 @@
+# Panel cutouts for connectors and switches (panel.json), each through a panel along z. A
+# rectangular opening is `x` wide and `y` high with corners of radius `r`; a round one is a
+# hole of diameter `d`. Sources and certainty, in millimetres:
+#
+# * `usb_c`: a USB-C receptacle's shell, 8.94 x 3.26 with round ends (the common mid-mount
+#   receptacles' drawings, GCT USB4085 and the like); `usb_c_plug`: the room a cable's
+#   moulded plug needs to reach a receptacle set back behind the panel, the USB Type-C
+#   specification's overmold boundary, 12.35 x 6.5.
+# * `micro_usb`: a micro-B receptacle's shell, about 7.5 x 2.5 (it is a trapezoid, the
+#   rectangle covers it); `usb_a`: a USB-A receptacle's shell, about 13.1 x 5.7. Both vary by
+#   part: check the receptacle's drawing.
+# * `micro_sd`: the slot a microSD card (11 x 15 x 1, SD Association) goes through.
+# * `barrel_jack`: a round panel-mount 5.5 x 2.1 DC jack with an M8 thread; the round jacks
+#   sold as DC-022 come with 8, 11 and 12 mm threads, so give `d:` for the one in hand.
+# * `toggle`: a miniature toggle switch's bushing, 1/4-40 UNS (6.35), which takes M6 ones too.
+# * `switch_12`, `switch_16`: round panel switches and push buttons by their thread's size.
+
+import { segments_for } from "../math.kup"
+import panel from "./panel.json"
+
+# @doc The table's row for a cutout.
+# @param kind `"usb_c"` and the rest of `cutout_kinds`
+# @return A JsonObject of the row
+# @example
+#   cutout_spec("usb_c")[:x]   # 8.94
+def cutout_spec(kind)
+  unless kind.is_a?(String) && panel.key?(kind)
+    raise(ArgumentError, "unknown cutout #{kind.inspect}; the kinds: #{cutout_kinds.join(", ")}")
+  end
+  panel[kind]
+end
+
+# @doc The cutouts the table has.
+# @return An Array of Strings
+def cutout_kinds
+  panel.keys
+end
+
+# @doc A connector's or a switch's opening, as a Sketch centred on the origin, the clearance
+#   added all round: for a drawing, or to extrude yourself.
+# @param kind `"usb_c"`
+# @param clearance Added all round
+# @param d A round opening's diameter, the table's when left out
+# @return A Sketch
+# @example
+#   cutout_outline("usb_c").extrude(2)
+def cutout_outline(kind, clearance: 0.2, d: nil)
+  s = cutout_spec(kind)
+  if s[:shape] == "round"
+    hole_d = (d || s[:d]) + 2 * clearance
+    circle(d: hole_d, segments: segments_for(hole_d))
+  else
+    unless d.nil?
+      raise(ArgumentError, "d: is for a round opening; #{kind} is a rectangle")
+    end
+    x = s[:x] + 2 * clearance
+    y = s[:y] + 2 * clearance
+    r = s[:r] > 0 ? [s[:r] + clearance, y / 2].min : 0
+    r > 0 ? square(x, y, center: true, round_r: r, segments: segments_for(2 * r)) : square(
+      x,
+      y,
+      center: true,
+    )
+  end
+end
+
+# @doc A connector's or a switch's cutout through a panel `depth` thick: from z = 0 up, 1 mm
+#   past both faces, centred on the origin, a rectangle's width along x.
+# @param kind `"usb_c"`, `"usb_c_plug"`, `"micro_usb"`, `"usb_a"`, `"micro_sd"`,
+#   `"barrel_jack"`, `"toggle"`, `"switch_12"` or `"switch_16"`
+# @param depth The panel's thickness
+# @param clearance Added all round
+# @param d A round opening's diameter, the table's when left out
+# @return A Solid, to subtract
+# @example
+#   wall - panel_cutout("usb_c", 2).translate(20, 8, 0)
+def panel_cutout(kind, depth, clearance: 0.2, d: nil)
+  cutout_outline(kind, clearance: clearance, d: d).extrude(depth + 2).translate(z: -1)
+end
+
+export { cutout_spec, cutout_kinds, cutout_outline, panel_cutout }
+
+test("a USB-C cutout is the shell and its clearance, with round ends") do
+  c = panel_cutout("usb_c", 2)
+  assert_near(c.bbox.size[0], 9.34, tolerance: 0.01)
+  assert_near(c.bbox.size[1], 3.66, tolerance: 0.01)
+  assert_near(c.bbox.z_min, -1)
+  assert_near(c.bbox.z_max, 3)
+  assert(!c.contains?([4.6, 1.75, 1]), "a round end's corner")
+  assert_near(panel_cutout("usb_c_plug", 2, clearance: 0).bbox.size[1], 6.5, tolerance: 0.01)
+end
+
+test("a round cutout takes its diameter, or the one given") do
+  assert_near(panel_cutout("switch_16", 3).bbox.size[0], 16.4, tolerance: 0.02)
+  assert_near(panel_cutout("barrel_jack", 3, d: 11, clearance: 0).bbox.size[0], 11, tolerance: 0.02)
+  assert_near(cutout_outline("micro_sd", clearance: 0).area, 11, tolerance: 0.01)
+  refused = begin
+    panel_cutout("hdmi", 2)
+    nil
+  rescue ArgumentError => e
+    e.message
+  end
+  assert(refused.start_with?("unknown cutout \"hdmi\"; the kinds: usb_c, usb_c_plug"), refused)
+end

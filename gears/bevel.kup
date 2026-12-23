@@ -1,0 +1,194 @@
+# Straight bevel gears: two gears on shafts that meet at `shaft_angle` (90° by default), each
+# a cone of teeth tapering to the apex where the shafts cross. A bevel gear stands on its
+# back face on z = 0, centred, its apex up the +z axis, a tooth on +x.
+#
+# Approximated, for printing: the true tooth is a spherical involute. Here the tooth is
+# Tredgold's approximation, the involute of the "virtual" spur gear of
+# `teeth / cos(cone_angle)` teeth drawn on the back cone (the cone square to the pitch cone
+# at the back), projected from the apex onto the flat back face and extruded with `scale`
+# toward the apex: every point of a tooth runs straight to the apex, the pitch line on the
+# pitch cone and the tip and root cones as the standard's. The back face is flat across the
+# axis where a machined gear's is the back cone. Close enough for printed gears with a face
+# a third of the cone's length; not for a precision drive.
+
+import { segments_for } from "../math.kup"
+import { pitch_radius } from "./gear.kup"
+
+# Points along each flank, root to tip
+FLANK_POINTS = 8
+
+# @doc The pitch cone angles of a bevel pair, each from its axis to the pitch cone, in
+#   degrees: `tan(a) = sin(shaft) / (teeth_b / teeth_a + cos(shaft))`, and the two sum to the
+#   shaft angle. At 90° it is `atan(teeth_a / teeth_b)`.
+# @param teeth_a The gear's teeth
+# @param teeth_b Its mate's teeth
+# @param shaft_angle The angle between the two shafts, in degrees
+# @return An Array `[a, b]` of the two cone angles
+# @example
+#   bevel_cone_angles(20, 20)   # [45, 45]
+def bevel_cone_angles(teeth_a, teeth_b, shaft_angle: 90)
+  unless shaft_angle > 0 && shaft_angle < 180
+    raise(ArgumentError, "a shaft angle of #{shaft_angle}° is out of 0 to 180")
+  end
+  a = Math.atan2d(Math.sind(shaft_angle), teeth_b.to_f / teeth_a + Math.cosd(shaft_angle))
+  b = shaft_angle - a
+  unless a < 89 && b < 89
+    raise(
+      ArgumentError,
+      "the cone angles #{a.round(1)}° and #{b.round(1)}° need each under 89° (no crown or internal bevel gears); a smaller shaft angle or ratio",
+    )
+  end
+  [a, b]
+end
+
+# @doc A straight bevel gear standing on its back face on z = 0, its apex up +z, a tooth on
+#   +x: its module and teeth at the back, the teeth tapering to the apex over `face_width`
+#   along the cone.
+# @param mod The module at the back face
+# @param teeth How many teeth
+# @param mate_teeth Its mate's teeth, which set the cone angle
+# @param shaft_angle The angle between the shafts, 90 by default
+# @param face_width The teeth's length along the cone; a third of the cone's length when left out, the usual most
+# @param bore The shaft hole's diameter, 0 for none
+# @param pressure_angle As `spur_gear`
+# @param backlash As `spur_gear`
+# @return A Solid, named `20-tooth bevel gear`
+# @example
+#   bevel_gear(mod: 2, teeth: 20, mate_teeth: 30, bore: 5)
+def bevel_gear(mod:, teeth:, mate_teeth:, shaft_angle: 90, face_width: nil, bore: 0, pressure_angle: 20, backlash: 0.2)
+  cone = bevel_cone_angles(teeth, mate_teeth, shaft_angle: shaft_angle)[0]
+  # The cone distance, apex to the back's pitch circle
+  length = pitch_radius(mod, teeth) / Math.sind(cone)
+  width = face_width || length / 3
+  unless width > 0 && width <= length / 2
+    raise(
+      ArgumentError,
+      "a face width of #{width} is out of 0 to half the cone's length, #{length / 2}",
+    )
+  end
+  g = bevel_outline(mod, teeth, cone, pressure_angle, backlash).extrude(
+    width * Math.cosd(cone),
+    scale: 1 - width / length,
+  )
+  if bore > 0
+    g = g - cylinder(d: bore, h: length + 2, segments: segments_for(bore)).translate(z: -1)
+  end
+  g.named("#{teeth}-tooth bevel gear")
+end
+
+# @doc A bevel pair placed meshing: the gear as `bevel_gear` stands, and its mate with its
+#   apex on the same point, its axis at `shaft_angle` to the gear's in the xz plane (along -x
+#   at 90°), turned so the teeth mesh.
+# @param mod The module at the back face
+# @param teeth The gear's teeth
+# @param mate_teeth The mate's teeth
+# @param shaft_angle The angle between the shafts
+# @param face_width As `bevel_gear`, for both; a third of the cone length (the two share it) when left out
+# @param bore The gear's shaft hole
+# @param mate_bore The mate's
+# @param pressure_angle As `spur_gear`
+# @param backlash As `spur_gear`
+# @return A Map, `{ gear:, mate: }`, of two Solids
+# @example
+#   pair = bevel_gear_pair(mod: 2, teeth: 20, mate_teeth: 30)
+#   assemble(name: "bevel", parts: [pair[:gear], pair[:mate]])
+def bevel_gear_pair(mod:, teeth:, mate_teeth:, shaft_angle: 90, face_width: nil, bore: 0, mate_bore: 0, pressure_angle: 20, backlash: 0.2)
+  cones = bevel_cone_angles(teeth, mate_teeth, shaft_angle: shaft_angle)
+  # Both cones share their length, apex to the back's pitch circle
+  length = pitch_radius(mod, teeth) / Math.sind(cones[0])
+  width = face_width || length / 3
+  options = { mod:, shaft_angle:, face_width: width, pressure_angle:, backlash: }
+  gear = bevel_gear(teeth: teeth, mate_teeth: mate_teeth, bore: bore, **options)
+  mate = bevel_gear(teeth: mate_teeth, mate_teeth: teeth, bore: mate_bore, **options)
+  apex = length * Math.cosd(cones[0])
+  mate_apex = length * Math.cosd(cones[1])
+  # The gear meets its mate on its -x side, the mate meets it on its own +x side: a tooth
+  # there faces the gear's space when the gear has a tooth on -x (even teeth)
+  turn = teeth.even? ? 180.0 / mate_teeth : 0
+  mate = mate.rotate(turn).translate(z: -mate_apex).rotate(0, shaft_angle, 0).translate(z: apex)
+  { gear:, mate: }
+end
+
+# The back face's outline: the virtual spur gear of `teeth / cos(cone)` teeth on the back
+# cone, its angles over cos(cone) as the cone unrolls, so it has `teeth` teeth round, and
+# each point projected from the apex onto the back face. A point `e` out from the virtual
+# pitch circle is on the back cone at radius `r + e cos(cone)`, `e sin(cone)` nearer the
+# apex. Involute flanks from the base circle to the tip, straight in below it, a little of
+# the root circle between teeth.
+private def bevel_outline(mod, teeth, cone, pressure_angle, backlash)
+  c = Math.cosd(cone)
+  s = Math.sind(cone)
+  r = pitch_radius(mod, teeth)
+  apex = r / Math.tand(cone)
+  pitch_v = r / c
+  base_v = pitch_v * Math.cosd(pressure_angle)
+  root_v = pitch_v - 1.25 * mod
+  tip_v = pitch_v + mod
+  involute = ->(r) {
+    angle = Math.acosd(base_v / r)
+    Math.tand(angle) * 180 / Math::PI - angle
+  }
+  half = (Math::PI * mod / 2 - backlash / 2) / pitch_v * 90 / Math::PI + involute.call(pitch_v)
+  flank = ->(r) { (half - (r > base_v ? involute.call(r) : 0)) / c }
+  start = [root_v, base_v].max
+  radii = (0..FLANK_POINTS).map { |i| start + (tip_v - start) * i / FLANK_POINTS.to_f }
+  if root_v < start
+    radii.unshift(root_v)
+  end
+  at = ->(rho, angle) {
+    e = rho - pitch_v
+    out = (r + e * c) * apex / (apex - e * s)
+    [out * Math.cosd(angle), out * Math.sind(angle)]
+  }
+  points = (0...teeth)
+    .to_a
+    .flat_map do |k|
+      middle = k * 360.0 / teeth
+      gap_from = middle + flank.call(root_v)
+      gap_to = middle + 360.0 / teeth - flank.call(root_v)
+      radii.map { |r| at.call(r, middle - flank.call(r)) } + radii.reverse
+        .map { |r| at.call(r, middle + flank.call(r)) } + (1..3).map { |i|
+        at.call(root_v, gap_from + (gap_to - gap_from) * i / 4.0)
+      }
+    end
+  polygon(points)
+end
+
+export { bevel_cone_angles, bevel_gear, bevel_gear_pair }
+
+test("a pair's cone angles sum to the shaft angle") do
+  assert_near(bevel_cone_angles(20, 20)[0], 45)
+  angles = bevel_cone_angles(15, 30)
+  assert_near(angles[0] + angles[1], 90)
+  assert_near(angles[0], Math.atand(0.5))
+  skew = bevel_cone_angles(12, 20, shaft_angle: 60)
+  assert_near(skew[0] + skew[1], 60)
+  refused = begin
+    bevel_cone_angles(40, 10, shaft_angle: 150)
+    nil
+  rescue ArgumentError => e
+    e.message
+  end
+  assert(refused.include?("under 89°"), refused)
+end
+
+test("a bevel gear tapers to its apex, its back the spur gear's pitch") do
+  g = bevel_gear(mod: 2, teeth: 20, mate_teeth: 20, bore: 5)
+  length = 20 / Math.sind(45)
+  assert_near(g.bbox.size[2], length / 3 * Math.cosd(45), tolerance: 0.01)
+  # At the back the tip is a module out along the back cone, projected from the apex
+  apex = 20
+  tip = (20 + 2 * Math.cosd(45)) * apex / (apex - 2 * Math.sind(45))
+  assert_near(g.bbox.size[0], 2 * tip, tolerance: 0.1)
+  assert(g.contains?([20, 0, 0.1]), "a tooth on +x")
+  assert(!g.contains?([20 * Math.cosd(9), 20 * Math.sind(9), 0.1]), "the space beside it")
+  assert_equal(g.genus, 1)
+end
+
+test("a 90° pair meshes, apexes together") do
+  pair = bevel_gear_pair(mod: 2, teeth: 12, mate_teeth: 18)
+  assert(!pair[:gear].intersects?(pair[:mate]), "the teeth clear each other")
+  assert(pair[:gear].min_gap(pair[:mate], 1) < 0.5, "and touch within the backlash")
+  odd = bevel_gear_pair(mod: 2, teeth: 13, mate_teeth: 17, shaft_angle: 70)
+  assert(!odd[:gear].intersects?(odd[:mate]), "odd teeth at 70° too")
+end

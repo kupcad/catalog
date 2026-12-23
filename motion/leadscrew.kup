@@ -1,0 +1,140 @@
+# T8 lead screws (an 8 mm trapezoidal screw, 2 mm pitch, its lead 2 for one start or 8 for
+# four) and the flanged brass nut that rides on them. The thread comes from
+# threads/thread.kup's trapezoidal form (30° flanks); the rod and the nut are plain, at the
+# screw's diameter, unless `thread: true`. The nut isn't standardised: its numbers are the
+# common one's, a 22 mm flange 3.5 mm thick, a 10.2 mm barrel, 15 mm long overall, four
+# 3.5 mm holes on a 16 mm circle (for M3). Check them against the nut in hand.
+
+import { screw_hole } from "../fasteners/hole.kup"
+import { segments_for } from "../math.kup"
+import { threaded_rod } from "../threads/thread.kup"
+
+T8_NUT = {
+  flange_d: 22,
+  flange_t: 3.5,
+  barrel_d: 10.2,
+  length: 15,
+  hole_d: 3.5,
+  hole_circle: 16,
+  screw: "M3",
+}
+STEEL = { color: "#a4a9b0", density: 7.85 }
+BRASS = { color: "#c9a227", density: 8.5 }
+
+# @doc A lead screw standing on z = 0, `length` up z: a plain rod of its diameter, or with
+#   its trapezoidal thread.
+# @param length Along z
+# @param d The diameter, 8 for a T8
+# @param pitch The thread's pitch, from one ridge to the next
+# @param lead How far the nut moves in a turn: the pitch times the starts, 2 or 8 for a T8
+# @param thread Whether to draw the thread (slow), else a plain rod
+# @return A Solid, named `T8 lead screw, lead 8, 300 mm`, of steel
+# @example
+#   lead_screw(300)
+def lead_screw(length, d: 8, pitch: 2, lead: 8, thread: false)
+  starts = thread_starts(pitch, lead)
+  rod = if thread
+    threaded_rod(d, length, pitch: pitch, angle: 30, starts: starts)
+  else
+    cylinder(d: d, h: length, segments: segments_for(d))
+  end
+  rod.named("T#{d} lead screw, lead #{lead}, #{length} mm").material(**STEEL)
+end
+
+# @doc A T8 lead screw's flanged brass nut standing on z = 0: the flange on z = 0, the
+#   barrel up from it, its four holes on the axes.
+# @param d The screw's diameter
+# @param pitch The thread's pitch
+# @param lead The thread's lead, as `lead_screw`
+# @param thread Whether to cut the thread (slow), else a plain bore of the screw's diameter
+# @param tolerance Added to the thread's diameter, with `thread: true`
+# @return A Solid, named `T8 lead screw nut, lead 8`, of brass
+# @example
+#   lead_screw_nut.translate(z: carriage_top)
+def lead_screw_nut(d: 8, pitch: 2, lead: 8, thread: false, tolerance: 0.2)
+  n = T8_NUT
+  starts = thread_starts(pitch, lead)
+  body = cylinder(d: n[:flange_d], h: n[:flange_t], segments: segments_for(n[:flange_d])) +
+    cylinder(d: n[:barrel_d], h: n[:length], segments: segments_for(n[:barrel_d]))
+  hole = cylinder(d: n[:hole_d], h: n[:flange_t] + 2, segments: segments_for(n[:hole_d])).translate(
+    n[:hole_circle] / 2,
+    0,
+    -1,
+  )
+  body = body.difference([hole, hole.rotate(90), hole.rotate(180), hole.rotate(270)])
+  bore = if thread
+    # A whole pitch below z = 0, so the ridges stay in phase with a rod's at z = 0
+    threaded_rod(
+      d + tolerance,
+      n[:length] + 2 * pitch,
+      pitch: pitch,
+      angle: 30,
+      starts: starts,
+      lead_in: false,
+    ).translate(
+      z: -pitch,
+    )
+  else
+    cylinder(d: d, h: n[:length] + 2, segments: segments_for(d)).translate(z: -1)
+  end
+  (body - bore).named("T#{d} lead screw nut, lead #{lead}").material(**BRASS)
+end
+
+# @doc What a plate `depth` thick needs for a T8 nut bolted to it, to subtract: the four screw
+#   holes and a hole the barrel passes through, from z = 0 up, 1 mm past both faces, centred
+#   on the screw's axis, the holes on the axes as `lead_screw_nut` has them.
+# @param depth The plate's thickness
+# @param fit The screw holes' clearance, as `screw_hole`
+# @param clearance Added to the barrel's diameter
+# @return A Solid, to subtract
+# @example
+#   plate - lead_screw_nut_mount(5).translate(40, 30, 0)
+def lead_screw_nut_mount(depth, fit: :normal, clearance: 0.5)
+  n = T8_NUT
+  hole = screw_hole(n[:screw], depth, fit: fit).translate(x: n[:hole_circle] / 2)
+  barrel = cylinder(d: n[:barrel_d] + clearance, h: depth + 2, segments: segments_for(n[:barrel_d])).translate(
+    z: -1,
+  )
+  union([barrel, hole, hole.rotate(90), hole.rotate(180), hole.rotate(270)])
+end
+
+# How many starts a thread of `pitch` has for `lead`: a whole number, else an error.
+private def thread_starts(pitch, lead)
+  starts = lead / pitch
+  unless starts >= 1 && starts == starts.floor
+    raise(
+      ArgumentError,
+      "a lead screw's lead is a whole number of pitches; got lead #{lead}, pitch #{pitch}",
+    )
+  end
+  starts
+end
+
+export { lead_screw, lead_screw_nut, lead_screw_nut_mount }
+
+test("a lead screw is its diameter and length, and its lead whole pitches") do
+  rod = lead_screw(100)
+  assert_near(rod.bbox.size[0], 8, tolerance: 0.01)
+  assert_near(rod.bbox.size[2], 100)
+  assert_equal(rod.genus, 0)
+  refused = begin
+    lead_screw(100, lead: 3)
+    nil
+  rescue ArgumentError => e
+    e.message
+  end
+  assert_equal(refused, "a lead screw's lead is a whole number of pitches; got lead 3, pitch 2")
+end
+
+test("a T8 nut is bored for its screw with four holes in its flange, and its mount takes it") do
+  nut = lead_screw_nut
+  assert_near(nut.bbox.size[0], 22, tolerance: 0.02)
+  assert_near(nut.bbox.size[2], 15)
+  assert_equal(nut.genus, 5)
+  assert(!nut.intersects?(lead_screw(30).translate(z: -5)), "the screw passes the bore")
+  assert(!nut.contains?([8, 0, 1]), "a mounting hole")
+  plate = cube(x: 40, y: 40, z: 5, center: true).translate(z: 2.5) - lead_screw_nut_mount(5)
+  assert_equal(plate.genus, 5)
+  # The barrel down through the plate, the flange on its top
+  assert(!plate.intersects?(nut.mirror(0, 0, 1).translate(z: 5 + 3.5)), "the nut sits in its mount")
+end

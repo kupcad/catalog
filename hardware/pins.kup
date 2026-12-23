@@ -1,0 +1,263 @@
+# Pins, circlips and springs (pins.json).
+#
+# Dowel pins: ISO 8734, hardened, ground to m6, 2 to 10 mm. The table gives m6's limits (ISO
+# 286): `m6_lo` and `m6_hi`, how far over the nominal diameter a pin is. The pin is drawn at its
+# nominal diameter with a small chamfer at each end; ISO 8734's end forms (one chamfered, one
+# rounded) are simplified.
+#
+# Circlips: DIN 471 for shafts (3 to 20 mm, the common bearing bores) and DIN 472 for bores (8
+# to 35, the common bearing outsides). The columns, in millimetres: `d` the shaft or bore, `s`
+# the ring's thickness, `d3` its free diameter (inside for a shaft's, outside for a bore's),
+# `b` its band's radial width, `d2` the groove's diameter and `m` its width. A ring is drawn as
+# a flat split band of width `b` and its free diameter, without the lugs and their plier
+# holes: for an assembly's looks. Design with the groove's columns.
+#
+# A compression spring is for show: a helix of wire with closed ends, its rate not computed.
+
+import { segments_for } from "../math.kup"
+import table from "./pins.json"
+
+STEEL = { color: "#9aa0a6", density: 7.85 }
+SPRING_STEEL = { color: "#5a5f66", density: 7.85 }
+
+# @doc A row of the table: a dowel pin's, or a circlip's for a shaft or a bore.
+# @param kind `:dowel`, `:shaft` (DIN 471) or `:bore` (DIN 472)
+# @param size The diameter, `8` or `"8"`
+# @return A JsonObject of the row
+# @example
+#   pin_spec(:shaft, 8)[:d2]   # 7.6
+def pin_spec(kind, size)
+  rows = kind_rows(kind)
+  key = size.to_s
+  unless rows.key?(key)
+    raise(ArgumentError, "no #{kind} size #{size.inspect}; the sizes: #{rows.keys.join(", ")}")
+  end
+  rows[key]
+end
+
+# @doc The sizes the table has for a kind, in order.
+# @param kind `:dowel`, `:shaft` or `:bore`
+# @return An Array of Strings
+def pin_sizes(kind)
+  kind_rows(kind).keys
+end
+
+# @doc A dowel pin (ISO 8734) standing on z = 0, its axis on z.
+# @param d The diameter, 2 to 10
+# @param length The length
+# @return A Solid, named `dowel pin 4x20`, of steel
+# @example
+#   dowel_pin(4, 20)
+def dowel_pin(d, length)
+  s = pin_spec(:dowel, d)
+  cylinder(d: s[:d], h: length, chamfer: s[:d] / 10, segments: segments_for(s[:d]))
+    .named("dowel pin #{d}x#{length}")
+    .material(**STEEL)
+end
+
+# @doc The hole a dowel pin goes in, to subtract: from z = 0 (the surface) down, 1 mm above it.
+#   A printed hole comes out a little small: 0.1 mm over the pin is a press fit to start
+#   from (tune it with `fit_test_plate`); drill and ream a metal part to H7 with 0 here.
+# @param d The pin's diameter
+# @param depth How deep
+# @param clearance Added to the diameter
+# @return A Solid, to subtract
+# @example
+#   block - dowel_hole(4, 10).translate(10, 10, block.bbox.z_max)
+def dowel_hole(d, depth, clearance: 0.1)
+  hole = pin_spec(:dowel, d)[:d] + clearance
+  cylinder(d: hole, h: depth + 1, segments: segments_for(hole)).translate(z: -depth)
+end
+
+# @doc A circlip (retaining ring) lying on z = 0 centred on the z axis, its split on +x: a
+#   DIN 471 ring for a shaft or a DIN 472 ring for a bore, drawn simplified as a flat split
+#   band at its free size.
+# @param kind `:shaft` or `:bore`
+# @param d The shaft's or the bore's diameter
+# @return A Solid, named `DIN 471 circlip 8`, of spring steel
+# @example
+#   circlip(:shaft, 8).translate(z: 10)
+def circlip(kind, d)
+  s = circlip_row(kind, d)
+  inner = kind == :shaft ? s[:d3] : s[:d3] - 2 * s[:b]
+  outer = inner + 2 * s[:b]
+  band = circle(d: outer, segments: segments_for(outer)) - circle(
+    d: inner,
+    segments: segments_for(inner),
+  )
+  band = band - square(outer, s[:b] * 1.5, center: true).translate(x: outer / 2)
+  band
+    .extrude(s[:s])
+    .named("DIN #{kind == :shaft ? 471 : 472} circlip #{d}")
+    .material(**SPRING_STEEL)
+end
+
+# @doc The groove a circlip sits in, to subtract, standing on z = 0, the groove's width
+#   high: for a shaft, a ring from the groove's diameter out to 1 mm past the shaft; for a
+#   bore, a disc of the groove's diameter (subtract it with the bore).
+# @param kind `:shaft` or `:bore`
+# @param d The shaft's or the bore's diameter
+# @return A Solid, to subtract
+# @example
+#   shaft - circlip_groove(:shaft, 8).translate(z: 20)
+def circlip_groove(kind, d)
+  s = circlip_row(kind, d)
+  if kind == :bore
+    return cylinder(d: s[:d2], h: s[:m], segments: segments_for(s[:d2]))
+  end
+  cylinder(d: s[:d] + 2, h: s[:m], segments: segments_for(s[:d] + 2)) - cylinder(
+    d: s[:d2],
+    h: s[:m] + 2,
+    segments: segments_for(s[:d2]),
+  ).translate(z: -1)
+end
+
+# @doc A compression spring standing on z = 0, its axis on z: a helix of round wire with a
+#   closed coil at each end, ground flat or not. For show: its rate isn't computed and its
+#   shape is drawn from the numbers given, not from a standard.
+# @param wire The wire's diameter
+# @param od The outer diameter
+# @param free_length The length unloaded, end to end
+# @param turns The total turns, the two closed end coils included (more than 2)
+# @param ground Whether the ends are ground flat
+# @return A Solid, named `spring 1x10x20`, of spring steel
+# @example
+#   compression_spring(wire: 1, od: 10, free_length: 20, turns: 8)
+def compression_spring(wire:, od:, free_length:, turns:, ground: true)
+  unless turns > 2
+    raise(ArgumentError, "a spring needs more than 2 turns (2 are its closed ends), got #{turns}")
+  end
+  unless od > 2 * wire
+    raise(ArgumentError, "a spring's od must be more than twice its wire, got #{od} and #{wire}")
+  end
+  # The closed coils are drawn a hair apart, so the wire doesn't touch itself
+  closed = wire * 1.05
+  z0 = ground ? wire / 4 : wire / 2
+  active = (free_length - 2 * z0 - 2 * closed) / (turns - 2)
+  unless active > closed
+    raise(
+      ArgumentError,
+      "a #{free_length} long spring of #{turns} turns of #{wire} wire is solid: make it longer or give fewer turns",
+    )
+  end
+  coil = coil_tube(
+    (od - wire) / 2,
+    wire,
+    turns,
+    ->(t) {
+      # The rise per turn at t turns: closed at each end, `active` between
+      t < 1 || t > turns - 1 ? closed : active
+    },
+    z0,
+  )
+  if ground
+    coil = coil & cube(x: od + 2, y: od + 2, z: free_length, center: true).translate(
+      z: free_length / 2,
+    )
+  end
+  coil.named("spring #{wire}x#{od}x#{free_length}").material(**SPRING_STEEL)
+end
+
+# A tube of round wire `wire` thick round the z axis at radius `r`, `turns` turns from z = z0,
+# rising `pitch.call(t)` a turn at t turns: built as a mesh, each ring of the wire's section
+# square to the helix, as a sweep along a polyline of so many points would be slow.
+private def coil_tube(r, wire, turns, pitch, z0)
+  steps = 24
+  k = 12
+  n = (turns * steps).ceil
+  points = []
+  z = z0
+  (0..n).each { |i|
+    t = [i * turns / n, turns].min
+    if i > 0
+      z = z + pitch.call(t - turns / n / 2) * turns / n
+    end
+    a = t * 360
+    p = pitch.call(t)
+    # The helix's direction, and the frame square to it: out from the axis and along
+    tx = -2 * Math::PI * r * Math.sind(a)
+    ty = 2 * Math::PI * r * Math.cosd(a)
+    nx = Math.cosd(a)
+    ny = Math.sind(a)
+    bx = -p * ny
+    by = p * nx
+    bz = tx * ny - ty * nx
+    bl = Math.sqrt(bx * bx + by * by + bz * bz)
+    (0...k).each { |j|
+      c = Math.cosd(j * 360.0 / k) * wire / 2
+      s = Math.sind(j * 360.0 / k) * wire / 2
+      points.push([r * nx + c * nx + s * bx / bl, r * ny + c * ny + s * by / bl, z + s * bz / bl])
+    }
+  }
+  faces = [(0...k).to_a, (0...k).to_a.reverse.map { |j| n * k + j }]
+  (0...n).each { |i|
+    (0...k).each { |j|
+      a = i * k + j
+      b = i * k + (j + 1) % k
+      faces.push([a, a + k, b + k], [a, b + k, b])
+    }
+  }
+  polyhedron(points, faces)
+end
+
+private def kind_rows(kind)
+  unless [:dowel, :shaft, :bore].include?(kind)
+    raise(ArgumentError, "the kind must be :dowel, :shaft or :bore, got #{kind.inspect}")
+  end
+  table[kind]
+end
+
+private def circlip_row(kind, d)
+  unless [:shaft, :bore].include?(kind)
+    raise(ArgumentError, "a circlip is for a :shaft or a :bore, got #{kind.inspect}")
+  end
+  pin_spec(kind, d)
+end
+
+export { pin_spec, pin_sizes, dowel_pin, dowel_hole, circlip, circlip_groove, compression_spring }
+
+test("a dowel pin is its size and length, and its hole takes it") do
+  p = dowel_pin(4, 20)
+  assert_near(p.bbox.size[0], 4, tolerance: 0.02)
+  assert_near(p.bbox.size[2], 20)
+  assert_equal(pin_spec(:dowel, "8")[:m6_hi], 0.015)
+  block = cube(x: 10, y: 10, z: 12) - dowel_hole(4, 10).translate(5, 5, 12)
+  assert(!block.intersects?(p.translate(5, 5, 2.05)), "the pin sits in its hole")
+  refused = begin
+    dowel_pin(7, 20)
+    nil
+  rescue ArgumentError => e
+    e.message
+  end
+  assert_equal(refused, "no dowel size 7; the sizes: 2, 3, 4, 5, 6, 8, 10")
+end
+
+test("a circlip's groove is DIN's, and the ring is thinner than the groove is wide") do
+  shaft = cylinder(d: 8, h: 10, segments: 48) - circlip_groove(:shaft, 8).translate(z: 5)
+  assert(!shaft.contains?([3.9, 0, 5.5]), "the groove")
+  assert(shaft.contains?([3.7, 0, 5.5]), "down to its diameter, 7.6")
+  c = circlip(:shaft, 8)
+  assert_near(c.bbox.size[2], 0.8)
+  assert(c.bbox.size[2] < pin_spec(:shaft, 8)[:m], "the ring fits the groove's width")
+  assert(!c.contains?([4, 0, 0.4]), "the split is on +x")
+  bore = circlip_groove(:bore, 22)
+  assert_near(bore.bbox.size[0], 23, tolerance: 0.02)
+  assert_near(circlip(:bore, 22).bbox.size[1], 23.5, tolerance: 0.05)
+end
+
+test("a spring stands its free length, its outer diameter wide") do
+  s = compression_spring(wire: 1, od: 10, free_length: 12, turns: 4)
+  assert_near(s.bbox.z_min, 0, tolerance: 0.01)
+  assert_near(s.bbox.z_max, 12, tolerance: 0.01)
+  assert_near(s.bbox.size[1], 10, tolerance: 0.1)
+  refused = begin
+    compression_spring(wire: 2, od: 10, free_length: 10, turns: 8)
+    nil
+  rescue ArgumentError => e
+    e.message
+  end
+  assert_equal(
+    refused,
+    "a 10 long spring of 8 turns of 2 wire is solid: make it longer or give fewer turns",
+  )
+end

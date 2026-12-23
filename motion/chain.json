@@ -1,0 +1,11 @@
+{
+  "04C": {"pitch": 6.35,  "roller_d": 3.3,  "inner_w": 3.1},
+  "25":  {"pitch": 6.35,  "roller_d": 3.3,  "inner_w": 3.1},
+  "06C": {"pitch": 9.525, "roller_d": 5.08, "inner_w": 4.68},
+  "35":  {"pitch": 9.525, "roller_d": 5.08, "inner_w": 4.68},
+  "08A": {"pitch": 12.7,  "roller_d": 7.92, "inner_w": 7.85},
+  "40":  {"pitch": 12.7,  "roller_d": 7.92, "inner_w": 7.85},
+  "05B": {"pitch": 8,     "roller_d": 5,    "inner_w": 3},
+  "06B": {"pitch": 9.525, "roller_d": 6.35, "inner_w": 5.72},
+  "08B": {"pitch": 12.7,  "roller_d": 8.51, "inner_w": 7.75}
+}

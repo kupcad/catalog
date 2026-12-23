@@ -1,0 +1,153 @@
+# MGN miniature linear guides (mgn.json), HIWIN's MGN series as its catalogue gives them; the
+# many compatible rails and blocks share these numbers. The columns, in millimetres:
+# `rail_w` and `rail_h` the rail's width and height (WR, HR), `pitch` its holes' spacing (P)
+# and `end` the standard end distance (E), `hole_d`, `cbore_d`, `cbore_h` the counterbored
+# holes (d, D, h) for `screw`; `block_w` the carriage's width (W), `block_h` the height from
+# the rail's bottom to the carriage's top (H), `gap` from the rail's bottom to the carriage's
+# (H1), `hole_b` its holes' spacing across (B), `block_screw` and `thread_l` their thread
+# and depth; `c` and `h` the standard (C) and long (H) carriage's `length` (L, seals on) and
+# `hole_c` its holes' spacing along (C).
+#
+# The rail is drawn as its rectangle and the carriage as a block round it: the ball grooves,
+# end seals and grease nipple are left out.
+
+import { tap_hole } from "../fasteners/hole.kup"
+import { fastener_spec } from "../fasteners/spec.kup"
+import { segments_for } from "../math.kup"
+import mgn from "./mgn.json"
+
+STEEL = { color: "#b0b5bb", density: 7.85 }
+
+# @doc The table's row for an MGN size.
+# @param size `"MGN12"` and the rest of `mgn_sizes`
+# @return A JsonObject of the row
+# @example
+#   mgn_spec("MGN12")[:rail_w]   # 12
+def mgn_spec(size)
+  unless size.is_a?(String) && mgn.key?(size)
+    raise(ArgumentError, "unknown linear rail #{size.inspect}; the sizes: #{mgn_sizes.join(", ")}")
+  end
+  mgn[size]
+end
+
+# @doc The MGN sizes the table has.
+# @return An Array of Strings
+def mgn_sizes
+  mgn.keys
+end
+
+# @doc Where a rail's holes are along it, from its start: every `pitch`, as many as fit with
+#   at least the standard end distance at each end, centred on its length.
+# @param size `"MGN12"`
+# @param length The rail's length
+# @return An Array of Numbers
+# @example
+#   mgn_hole_positions("MGN12", 100)   # [12.5, 37.5, 62.5, 87.5]
+def mgn_hole_positions(size, length)
+  s = mgn_spec(size)
+  unless length >= 2 * s[:end]
+    raise(
+      ArgumentError,
+      "an #{size} rail is at least #{2 * s[:end]} long, to hold a hole; got #{length}",
+    )
+  end
+  n = ((length - 2 * s[:end]) / s[:pitch]).floor + 1
+  first = (length - (n - 1) * s[:pitch]) / 2
+  (0...n).map { |i| first + i * s[:pitch] }
+end
+
+# @doc An MGN rail lying along x from 0 to `length`, centred on y = 0, standing on z = 0, with
+#   its counterbored holes from the top.
+# @param size `"MGN12"`
+# @param length Along x
+# @return A Solid, named `MGN12 rail, 300 mm`, of steel
+# @example
+#   mgn_rail("MGN12", 300)
+def mgn_rail(size, length)
+  s = mgn_spec(size)
+  rail = cube(x: length, y: s[:rail_w], z: s[:rail_h]).translate(y: -s[:rail_w] / 2)
+  hole = cylinder(d: s[:hole_d], h: s[:rail_h] + 2, segments: segments_for(s[:hole_d])).translate(
+    z: -1,
+  ) +
+    cylinder(d: s[:cbore_d], h: s[:cbore_h] + 1, segments: segments_for(s[:cbore_d])).translate(
+      z: s[:rail_h] - s[:cbore_h],
+    )
+  holes = mgn_hole_positions(size, length).map { |x| hole.translate(x: x) }
+  rail.difference(holes).named("#{size} rail, #{length} mm").material(**STEEL)
+end
+
+# @doc An MGN carriage, placed as it rides on a rail at the origin: centred on x = 0 and
+#   y = 0, its underside `gap` above z = 0 (the rail's bottom), its top at the table's
+#   height, with its four tapped holes in the top.
+# @param size `"MGN12"`
+# @param kind `:c` the standard carriage, `:h` the long one
+# @return A Solid, named `MGN12H carriage`, of steel
+# @example
+#   mgn_carriage("MGN12", :h).translate(x: 150)
+def mgn_carriage(size, kind = :c)
+  s = mgn_spec(size)
+  unless [:c, :h].include?(kind)
+    raise(ArgumentError, "an MGN carriage is :c or :h, got #{kind.inspect}")
+  end
+  k = s[kind]
+  l = k[:length]
+  body = cube(x: l, y: s[:block_w], z: s[:block_h] - s[:gap], center: true).translate(
+    z: (s[:block_h] + s[:gap]) / 2,
+  )
+  channel = cube(x: l + 2, y: s[:rail_w] + 0.2, z: s[:rail_h] + 1.1, center: true).translate(
+    z: (s[:rail_h] + 0.1) / 2 - 0.5,
+  )
+  tap = tap_hole(s[:block_screw], s[:thread_l]).translate(z: s[:block_h])
+  holes = [[-1, -1], [-1, 1], [1, -1], [1, 1]].map { |(i, j)|
+    tap.translate(i * k[:hole_c] / 2, j * s[:hole_b] / 2, 0)
+  }
+  (body - channel)
+    .difference(holes)
+    .named("#{size}#{kind.to_s.upcase} carriage")
+    .material(**STEEL)
+end
+
+# @doc The tapped holes a rail's screws go into, to subtract from the part it is mounted on:
+#   from z = 0, the mounting face, down `depth`, at the rail's hole positions along x from 0.
+# @param size `"MGN12"`
+# @param length The rail's length
+# @param depth How deep, the screw's reach into the part
+# @return A Solid, to subtract
+# @example
+#   frame - mgn_rail_mount_holes("MGN12", 300, 8).translate(z: frame.bbox.z_max)
+def mgn_rail_mount_holes(size, length, depth)
+  tap = tap_hole(mgn_spec(size)[:screw], depth)
+  union(mgn_hole_positions(size, length).map { |x| tap.translate(x: x) })
+end
+
+export { mgn_spec, mgn_sizes, mgn_hole_positions, mgn_rail, mgn_carriage, mgn_rail_mount_holes }
+
+test("an MGN12 rail is 12 by 8 with a counterbored hole every 25 mm") do
+  assert_equal(mgn_hole_positions("MGN12", 100), [12.5, 37.5, 62.5, 87.5])
+  rail = mgn_rail("MGN12", 100)
+  assert_near(rail.bbox.size[1], 12)
+  assert_near(rail.bbox.size[2], 8)
+  assert_equal(rail.genus, 4)
+  assert(!rail.contains?([12.5 + 1.6, 0, 2]), "the screw's hole is 3.5")
+  assert(rail.contains?([12.5 + 1.9, 0, 2]), "and no wider below the counterbore")
+  assert(!rail.contains?([12.5 + 2.9, 0, 7]), "the counterbore is 6")
+end
+
+test("a carriage rides on its rail, its holes tapped for its screws") do
+  rail = mgn_rail("MGN9", 60)
+  c = mgn_carriage("MGN9").translate(x: 30)
+  assert(!c.intersects?(rail), "the carriage clears the rail")
+  assert_near(c.bbox.z_max, 10)
+  assert_near(c.bbox.z_min, 2)
+  assert_near(c.bbox.size[0], 28.9)
+  assert_near(mgn_carriage("MGN9", :h).bbox.size[0], 39.9)
+  assert(!c.contains?([30 + 5, 7.5, 9.5]), "a tapped hole")
+  assert_equal(fastener_spec(mgn_spec("MGN9")[:block_screw])[:d], 3)
+  refused = begin
+    mgn_spec("MGN5")
+    nil
+  rescue ArgumentError => e
+    e.message
+  end
+  assert_equal(refused, "unknown linear rail \"MGN5\"; the sizes: MGN7, MGN9, MGN12, MGN15")
+end

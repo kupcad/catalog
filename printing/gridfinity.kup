@@ -1,0 +1,197 @@
+# Gridfinity bins and baseplates, Zack Freedman's open storage system: a 42 mm grid, heights in
+# 7 mm units. The numbers follow the published profiles as gridfinity-rebuilt-openscad
+# (kennetek) gives them:
+#
+# * A bin's foot, per grid cell, from its bottom up: 0.8 mm out at 45°, 1.8 mm straight up,
+#   2.15 mm out at 45°, 4.75 mm in all, ending 41.5 mm square (0.5 mm short of the grid, 0.25
+#   each side) with 3.75 mm corners; its bottom is 35.6 mm square with 0.8 mm corners. The
+#   feet are tied together by the bin's body above them; the floor inside is at 7 mm.
+# * The stacking lip on top of the walls, from its top edge down and in: 0.7 mm at 45°, 1.8 mm
+#   straight down, 1.9 mm at 45°, 4.4 mm high and 2.6 mm deep, so the next bin's foot sits in
+#   it. A bin `u` units high is 7u mm to the top of its walls, the lip above that.
+# * A baseplate's pocket, from the top down: 2.15 mm in at 45°, 1.8 mm down, 0.7 mm in at 45°,
+#   4.65 mm deep, its top 42 mm square with 4 mm corners.
+# * Magnet holes: 6.5 mm across, 2.4 mm deep, 26 mm apart in each cell's foot, for 6 x 2 mm
+#   disc magnets.
+#
+# Simplified: the lip's top is left a sharp edge (gridfinity-rebuilt rounds it, 0.6 mm), the
+# floor has no scoop, and the label tab is a plain 45° shelf, not the spec's angled tab. The
+# baseplate is the plain open one, without magnets, screws or a weighted bottom.
+
+import { magnet_pocket } from "../hardware/magnet.kup"
+
+GF_GRID = 42
+GF_UNIT_H = 7
+GF_GAP = 0.5
+GF_FOOT_H = 4.75
+GF_FLOOR = 7
+GF_BIN_R = 3.75
+GF_PLATE_R = 4
+GF_PLATE_H = 4.65
+GF_LIP_H = 4.4
+GF_LIP_DEPTH = 2.6
+# Below the lip's tip, a straight stretch before the 45° support back to the wall
+GF_LIP_SUPPORT = 1.2
+GF_MAGNET_SPACING = 26
+PLA = { color: "#e0a030", density: 1.24 }
+
+# @doc A Gridfinity bin standing on z = 0, centred on the z axis: a foot per grid cell, walls
+#   7 mm a unit high, the stacking lip on top, with optional dividers, a label shelf and
+#   magnet holes under the feet.
+# @param x How many grid cells along x
+# @param y How many grid cells along y
+# @param h The height in 7 mm units, 2 or more, to the top of the walls
+# @param divisions `[nx, ny]`, the compartments along x and y, `[1, 1]` for none
+# @param label Whether to put a label shelf along the +y wall, at its top, 12 mm deep
+# @param magnets Whether to cut the magnet holes, four under each cell
+# @param wall The walls' thickness
+# @return A Solid, named `gridfinity bin 2x1x3`
+# @example
+#   gridfinity_bin(2, 1, 3, divisions: [2, 1], label: true)
+def gridfinity_bin(x, y, h, divisions: [1, 1], label: false, magnets: false, wall: 1.2)
+  unless [x, y].all? { |n| n.is_a?(Number) && n.integer? && n >= 1 }
+    raise(ArgumentError, "a bin's cells must be whole numbers from 1, got #{x} by #{y}")
+  end
+  unless h.is_a?(Number) && h.integer? && h >= 2
+    raise(ArgumentError, "a bin's height must be a whole number of units from 2, got #{h}")
+  end
+  w = x * GF_GRID - GF_GAP
+  l = y * GF_GRID - GF_GAP
+  top = h * GF_UNIT_H
+  body = rrect(w, l, GF_BIN_R).extrude(top + GF_LIP_H - GF_FOOT_H).translate(z: GF_FOOT_H)
+  feet = cells(x, y).map { |c| bin_foot.translate(c[0], c[1], 0) }
+  bin = union([body] + feet) - bin_cavity(w, l, top, wall)
+  inner_w = w - 2 * wall
+  inner_l = l - 2 * wall
+  wall_h = top - GF_FLOOR
+  (1...divisions[0]).each { |i|
+    bin = bin + cube(x: 1.2, y: inner_l, z: wall_h, center: true).translate(
+      -inner_w / 2 + inner_w * i / divisions[0],
+      0,
+      GF_FLOOR + wall_h / 2,
+    )
+  }
+  (1...divisions[1]).each { |i|
+    bin = bin + cube(x: inner_w, y: 1.2, z: wall_h, center: true).translate(
+      0,
+      -inner_l / 2 + inner_l * i / divisions[1],
+      GF_FLOOR + wall_h / 2,
+    )
+  }
+  if label
+    # 12 mm deep, or as deep as the wall is high, its underside at 45° from the wall
+    d = [12, wall_h].min
+    shelf = polygon([[0, 0], [d, 0], [0, -d]]).extrude(inner_w)
+    bin = bin + shelf.rotate(90, 0, -90).translate(inner_w / 2, inner_l / 2 + 0.01, top)
+  end
+  if magnets
+    pocket = magnet_pocket(6, 2, clearance: 0.5, depth: 2.4).mirror(0, 0, 1)
+    holes = cells(x, y).flat_map { |c|
+      [[-1, -1], [1, -1], [-1, 1], [1, 1]].map { |(sx, sy)|
+        pocket.translate(c[0] + sx * GF_MAGNET_SPACING / 2, c[1] + sy * GF_MAGNET_SPACING / 2, 0)
+      }
+    }
+    bin = bin.difference(holes)
+  end
+  bin.named("gridfinity bin #{x}x#{y}x#{h}").material(**PLA)
+end
+
+# @doc A Gridfinity baseplate standing on z = 0, centred on the z axis: a pocket per grid cell
+#   that a bin's foot drops into, open at the bottom, 4.65 mm high.
+# @param x How many grid cells along x
+# @param y How many grid cells along y
+# @return A Solid, named `gridfinity baseplate 3x2`
+# @example
+#   gridfinity_baseplate(3, 2)
+def gridfinity_baseplate(x, y)
+  unless [x, y].all? { |n| n.is_a?(Number) && n.integer? && n >= 1 }
+    raise(ArgumentError, "a baseplate's cells must be whole numbers from 1, got #{x} by #{y}")
+  end
+  plate = rrect(x * GF_GRID, y * GF_GRID, GF_PLATE_R).extrude(GF_PLATE_H)
+  # The pocket, from 1 mm below the bottom to 1 mm above the top, its sides carried on
+  pocket = rrect(36.3, 36.3, 1.15)
+    .loft(
+      [
+        rrect(36.3, 36.3, 1.15),
+        rrect(37.7, 37.7, 1.85),
+        rrect(37.7, 37.7, 1.85),
+        rrect(42, 42, GF_PLATE_R),
+        rrect(44, 44, GF_PLATE_R + 1),
+      ],
+      [1, 1.7, 3.5, 5.65, 6.65],
+    )
+    .translate(z: -1)
+  plate
+    .difference(cells(x, y).map { |c| pocket.translate(c[0], c[1], 0) })
+    .named("gridfinity baseplate #{x}x#{y}")
+    .material(**PLA)
+end
+
+# The centres of a grid of cells, centred on the origin.
+private def cells(x, y)
+  (0...x)
+    .to_a
+    .flat_map { |i|
+      (0...y).map { |j| [(i - (x - 1) / 2.0) * GF_GRID, (j - (y - 1) / 2.0) * GF_GRID] }
+    }
+end
+
+# A rounded rectangle centred on the origin.
+private def rrect(w, l, r)
+  square(w, l, center: true, round_r: r)
+end
+
+# One cell's foot, from z = 0 up to the body at 4.75.
+private def bin_foot
+  rrect(35.6, 35.6, 0.8).loft(
+    [rrect(37.2, 37.2, 1.6), rrect(37.2, 37.2, 1.6), rrect(41.5, 41.5, GF_BIN_R)],
+    [0.8, 2.6, GF_FOOT_H],
+  )
+end
+
+# The inside of a bin: from the floor up between the walls, then out at 45° under the
+# lip's tip, and the lip's profile up through the top, carried on 1 mm past it.
+private def bin_cavity(w, l, top, wall)
+  # [height, inset from the outside]
+  steps = [
+    [GF_FLOOR, wall],
+    [top - GF_LIP_SUPPORT - (GF_LIP_DEPTH - wall), wall],
+    [top - GF_LIP_SUPPORT, GF_LIP_DEPTH],
+    [top, GF_LIP_DEPTH],
+    [top + 1.9, 0.7],
+    [top + 3.7, 0.7],
+    [top + GF_LIP_H + 1, -1],
+  ]
+  sections = steps.map { |(_, inset)| rrect(w - 2 * inset, l - 2 * inset, GF_BIN_R - inset) }
+  heights = steps.map { |(z, _)| z - GF_FLOOR }
+  sections[0].loft(sections.drop(1), heights.drop(1)).translate(z: GF_FLOOR)
+end
+
+export { gridfinity_bin, gridfinity_baseplate }
+
+test("a bin's footprint is its cells by 42 less 0.5, and its walls 7 mm a unit") do
+  bin = gridfinity_bin(2, 1, 3)
+  assert_near(bin.bbox.size[0], 2 * 42 - 0.5, tolerance: 0.01)
+  assert_near(bin.bbox.size[1], 42 - 0.5, tolerance: 0.01)
+  assert_near(bin.bbox.z_max, 21 + 4.4, tolerance: 0.01)
+  assert(!bin.contains?([0, 0, 10]), "hollow above the floor")
+  assert(bin.contains?([0, 0, 6]), "solid below it")
+  assert(bin.contains?([39.75, 0, 21.2]), "the lip reaches in past the wall")
+end
+
+test("a bin sits in a baseplate's pocket without touching it") do
+  bin = gridfinity_bin(1, 1, 2, magnets: true, label: true)
+  plate = gridfinity_baseplate(1, 1)
+  assert_near(plate.bbox.size[0], 42, tolerance: 0.01)
+  assert_near(plate.bbox.size[2], 4.65, tolerance: 0.01)
+  assert(!plate.intersects?(bin), "the foot is in the pocket, 0.25 mm clear")
+  assert(!bin.contains?([13, 13, 1]), "a magnet hole")
+  assert(bin.contains?([0, 21 - 0.25 - 1.2 - 2, 13.5]), "the label shelf")
+  refused = begin
+    gridfinity_bin(1, 1, 1)
+    nil
+  rescue ArgumentError => e
+    e.message
+  end
+  assert_equal(refused, "a bin's height must be a whole number of units from 2, got 1")
+end

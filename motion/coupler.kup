@@ -1,0 +1,114 @@
+# Shaft couplers: a rigid sleeve, and a flexible one with a helical cut through its wall (a
+# beam coupler), each bored for one shaft from below and another from above, held by set
+# screws. Couplers aren't standardised: the defaults are the common aluminium ones sold for a
+# 5 mm motor shaft and an 8 mm lead screw, 20 × 25 mm rigid and 19 × 25 mm helical, with M3
+# set screws; give the numbers of the coupler in hand.
+
+import { fastener_spec } from "../fasteners/spec.kup"
+import { segments_for } from "../math.kup"
+
+ALUMINIUM = { color: "#b8bec6", density: 2.7 }
+
+# @doc A rigid shaft coupler standing on z = 0, its axis on z: `bore_a` up from the bottom to
+#   the middle, `bore_b` down from the top, and set screws tapped into each half.
+# @param bore_a The lower shaft's diameter
+# @param bore_b The upper shaft's diameter
+# @param d The coupler's diameter
+# @param length Along z
+# @param set_screw The set screws' size
+# @param screws Set screws in each half, 1 (on +x) or 2 (on +x and +y)
+# @return A Solid, named `5x8 rigid coupler`, of aluminium
+# @example
+#   rigid_coupler(5, 8).translate(z: shaft_top - 12)
+def rigid_coupler(bore_a, bore_b, d: 20, length: 25, set_screw: "M3", screws: 2)
+  coupler_body(bore_a, bore_b, d, length, set_screw, screws)
+    .named("#{bore_a}x#{bore_b} rigid coupler")
+    .material(**ALUMINIUM)
+end
+
+# @doc A flexible beam coupler standing on z = 0: as `rigid_coupler`, with a helical slot cut
+#   through its wall over its middle, the spring that takes a little misalignment.
+# @param bore_a The lower shaft's diameter
+# @param bore_b The upper shaft's diameter
+# @param d The coupler's diameter
+# @param length Along z
+# @param set_screw The set screws' size
+# @param screws Set screws in each half, 1 or 2
+# @param slot The slot's width along z
+# @param pitch The helix's rise per turn
+# @param turns How many turns the slot makes
+# @return A Solid, named `5x8 flexible coupler`, of aluminium
+# @example
+#   flexible_coupler(5, 8)
+def flexible_coupler(bore_a, bore_b, d: 19, length: 25, set_screw: "M3", screws: 1, slot: 0.8, pitch: 2.5, turns: 3)
+  h = pitch * turns + slot
+  unless h < length / 2
+    raise(
+      ArgumentError,
+      "the helical cut, #{h} long, must take less than half the coupler's #{length}",
+    )
+  end
+  inner = [bore_a, bore_b].min / 2 - 0.3
+  outer = d / 2 + 1
+  sweep = 360 * slot / pitch
+  n = 12
+  dirs = (0..n).map { |i| [Math.cosd(sweep * i / n), Math.sind(sweep * i / n)] }
+  sector = polygon(
+    dirs.map { |(x, y)| [outer * x, outer * y] } + dirs.reverse
+      .map { |(x, y)| [inner * x, inner * y] },
+  )
+  cut = sector.helix(h, pitch: pitch, slices: 48).translate(z: (length - h) / 2)
+  (coupler_body(bore_a, bore_b, d, length, set_screw, screws) - cut)
+    .named("#{bore_a}x#{bore_b} flexible coupler")
+    .material(**ALUMINIUM)
+end
+
+# The sleeve with its two bores and the set screws' tapped holes a quarter of its length from
+# each end.
+private def coupler_body(bore_a, bore_b, d, length, set_screw, screws)
+  unless [1, 2].include?(screws)
+    raise(ArgumentError, "a coupler has 1 or 2 set screws in each half, got #{screws.inspect}")
+  end
+  unless [bore_a, bore_b].max < d - 4
+    raise(ArgumentError, "a #{d} mm coupler can't take a #{[bore_a, bore_b].max} mm bore")
+  end
+  body = cylinder(d: d, h: length, segments: segments_for(d))
+  lower = cylinder(d: bore_a, h: length / 2 + 1, segments: segments_for(bore_a)).translate(z: -1)
+  upper = cylinder(d: bore_b, h: length / 2 + 1, segments: segments_for(bore_b)).translate(
+    z: length / 2,
+  )
+  tap = fastener_spec(set_screw)[:tap]
+  radial = cylinder(d: tap, h: d / 2 + 1, segments: segments_for(tap)).rotate(0, 90, 0)
+  angles = screws == 2 ? [0, 90] : [0]
+  holes = [length / 4, length * 3 / 4].flat_map { |z|
+    angles.map { |a| radial.rotate(a).translate(z: z) }
+  }
+  body.difference([lower, upper] + holes)
+end
+
+export { rigid_coupler, flexible_coupler }
+
+test("a rigid coupler is bored for each shaft from its end, set screws into each bore") do
+  c = rigid_coupler(5, 8)
+  assert_near(c.bbox.size[0], 20, tolerance: 0.02)
+  assert_near(c.bbox.size[2], 25)
+  assert(!c.contains?([2.4, 0, 5]), "the lower bore is 5")
+  assert(c.contains?([2.7, 0, 5]), "and no wider")
+  assert(!c.contains?([3.9, 0, 20]), "the upper bore is 8")
+  assert_equal(c.genus, 1 + 4)
+  assert_equal(rigid_coupler(5, 5, screws: 1).genus, 1 + 2)
+end
+
+test("a flexible coupler's helical slot cuts through its wall") do
+  c = flexible_coupler(5, 8)
+  assert_near(c.bbox.size[2], 25)
+  assert_equal(c.genus, 1 + 2 + 1)
+  assert(c.volume < rigid_coupler(5, 8, d: 19, screws: 1).volume, "the slot takes material")
+  refused = begin
+    flexible_coupler(5, 8, turns: 6)
+    nil
+  rescue ArgumentError => e
+    e.message
+  end
+  assert_equal(refused, "the helical cut, 15.8 long, must take less than half the coupler's 25")
+end

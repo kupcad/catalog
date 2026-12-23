@@ -1,0 +1,258 @@
+# GT2 timing pulleys, idlers and belts. The belt's numbers are Gates' 2MGT / GT2 2 mm profile:
+# a 2 mm pitch, 1.38 mm thick overall, its teeth 0.75 mm high and round-ended (radius 0.555),
+# the pitch line 0.254 mm out from the pulley's outside diameter (the pitch line
+# differential). A pulley's pitch diameter is teeth × 2 / π and its outside diameter that less
+# 2 × 0.254. The groove is drawn as the belt's tooth, a U of the tooth's radius 0.75 deep: a
+# simplified form, close enough to print, not Gates' exact curve. Hubs, flanges and idlers
+# are not standardised: the defaults are the common 20-tooth, 5 mm bore aluminium pulley's
+# (16 mm hub 7 mm long, an M3 set screw); give the numbers of the pulley in hand.
+
+import { fastener_spec } from "../fasteners/spec.kup"
+import { segments_for } from "../math.kup"
+
+GT2_PITCH = 2
+GT2_PLD = 0.254
+GT2_THICKNESS = 1.38
+GT2_TOOTH_H = 0.75
+GT2_TOOTH_R = 0.555
+ALUMINIUM = { color: "#c8ccd0", density: 2.7 }
+RUBBER = { color: "#222222", density: 1.2 }
+
+# @doc A GT2 pulley's pitch diameter: where the belt's pitch line runs, teeth × 2 / π.
+# @param teeth How many teeth
+# @return A Number
+# @example
+#   gt2_pitch_diameter(20)   # 12.732
+def gt2_pitch_diameter(teeth)
+  teeth * GT2_PITCH / Math::PI
+end
+
+# @doc A GT2 pulley's outside diameter, across its teeth' tips: the pitch diameter less twice
+#   the pitch line differential, 0.254 mm.
+# @param teeth How many teeth
+# @return A Number
+# @example
+#   gt2_outer_diameter(20)   # 12.224
+def gt2_outer_diameter(teeth)
+  gt2_pitch_diameter(teeth) - 2 * GT2_PLD
+end
+
+# @doc The pitch length of a closed GT2 belt round two pulleys whose axes are `distance`
+#   apart: the straight runs and the arcs it wraps, along its pitch line. A belt comes in
+#   whole teeth, a multiple of 2 mm: pick the nearest and set the distance by it.
+# @param teeth_a The first pulley's teeth
+# @param teeth_b The second pulley's teeth
+# @param distance Between the axes
+# @return A Number, in mm
+# @example
+#   gt2_belt_length(20, 20, 100)   # 240
+def gt2_belt_length(teeth_a, teeth_b, distance)
+  ra = gt2_pitch_diameter(teeth_a) / 2
+  rb = gt2_pitch_diameter(teeth_b) / 2
+  unless distance > ra + rb
+    raise(
+      ArgumentError,
+      "the pulleys' axes must be more than #{(ra + rb).round(2)} apart, got #{distance}",
+    )
+  end
+  dr = ra - rb
+  2 * Math.sqrt(distance * distance - dr * dr) + Math::PI * (ra + rb) + 2 * dr * Math.asin(
+    dr / distance,
+  )
+end
+
+# @doc A GT2 pulley's toothed outline, centred, a tooth's land on +x: the outside circle with
+#   a groove for each of the belt's teeth.
+# @param teeth How many teeth, at least 12
+# @return A Sketch
+# @example
+#   gt2_profile(20).extrude(7)
+def gt2_profile(teeth)
+  check_teeth(teeth)
+  od = gt2_outer_diameter(teeth)
+  r = od / 2
+  tip = circle(r: GT2_TOOTH_R, segments: 24)
+  groove = tip.translate(r - GT2_TOOTH_H + GT2_TOOTH_R, 0).hull(tip.translate(r + 1, 0))
+  circle(d: od, segments: [segments_for(od), teeth * 4].max) - groove.rotate(180 / teeth)
+    .repeat_polar(teeth)
+end
+
+# @doc A GT2 timing pulley standing on z = 0, its axis on z: the hub with its set screw at the
+#   bottom, then a flange, the teeth `belt_width + 1` long, and the top flange.
+# @param teeth How many teeth, at least 12
+# @param bore The shaft's diameter
+# @param belt_width The belt's width, 6 or 9 for the common belts
+# @param hub_d The hub's diameter
+# @param hub_h The hub's length, 0 for none (and no set screw)
+# @param flange The flanges' thickness
+# @param flange_d The flanges' diameter, 4 mm over the outside diameter when left out
+# @param set_screw The set screw's size, tapped through the hub's wall into the bore
+# @return A Solid, named `GT2 20T pulley, 5 mm bore`, of aluminium
+# @example
+#   gt2_pulley(20, bore: 5).translate(z: 2)
+def gt2_pulley(teeth, bore: 5, belt_width: 6, hub_d: 16, hub_h: 7, flange: 1, flange_d: nil, set_screw: "M3")
+  od = gt2_outer_diameter(teeth)
+  fd = flange_d || od + 4
+  toothed_h = belt_width + 1
+  top = hub_h + 2 * flange + toothed_h
+  disc = cylinder(d: fd, h: flange, segments: segments_for(fd))
+  body = disc.translate(z: hub_h) +
+    gt2_profile(teeth).extrude(toothed_h).translate(z: hub_h + flange) +
+    disc.translate(z: hub_h + flange + toothed_h)
+  if hub_h > 0
+    body = body + cylinder(d: hub_d, h: hub_h + 0.001, segments: segments_for(hub_d))
+    body = body - radial_tap(set_screw, hub_d).translate(z: hub_h / 2)
+  end
+  body = body - cylinder(d: bore, h: top + 2, segments: segments_for(bore)).translate(z: -1)
+  body.named("GT2 #{teeth}T pulley, #{bore} mm bore").material(**ALUMINIUM)
+end
+
+# @doc A GT2 idler standing on z = 0: the pulley's toothed (or smooth) middle between two
+#   flanges, no hub, bored for its axle or bearings. Bearings are not drawn.
+# @param teeth How many teeth, or the toothed pulley's size a smooth idler matches
+# @param bore The bore
+# @param belt_width The belt's width
+# @param flange The flanges' thickness
+# @param toothed Whether the middle is toothed, to run on the belt's teeth; smooth runs on its back
+# @return A Solid, named `GT2 20T idler, 5 mm bore`, of aluminium
+# @example
+#   gt2_idler(teeth: 20, bore: 5)
+def gt2_idler(teeth: 20, bore: 5, belt_width: 6, flange: 1, toothed: true)
+  od = gt2_outer_diameter(teeth)
+  fd = od + 4
+  toothed_h = belt_width + 1
+  middle = toothed ? gt2_profile(teeth) : circle(d: od, segments: segments_for(od))
+  disc = cylinder(d: fd, h: flange, segments: segments_for(fd))
+  body = disc + middle.extrude(toothed_h).translate(z: flange) + disc.translate(
+    z: flange + toothed_h,
+  )
+  body = body - cylinder(d: bore, h: toothed_h + 2 * flange + 2, segments: segments_for(bore)).translate(
+    z: -1,
+  )
+  kind = toothed ? "#{teeth}T" : "smooth"
+  body.named("GT2 #{kind} idler, #{bore} mm bore").material(**ALUMINIUM)
+end
+
+# @doc A straight piece of GT2 belt, for an assembly or to clamp: along x from 0 to
+#   `length`, its pitch line on y = 0, its back towards +y and its teeth towards -y, its width
+#   up z from z = 0. A tooth every 2 mm, the first centred 1 mm in.
+# @param length Along x
+# @param width The belt's width
+# @return A Solid, named `GT2 belt, 6 mm x 50 mm`, of rubber
+# @example
+#   gt2_belt(50).translate(y: 6.366)
+def gt2_belt(length, width: 6)
+  unless length >= GT2_PITCH
+    raise(ArgumentError, "a GT2 belt piece is at least one pitch, 2 mm, long; got #{length}")
+  end
+  land = -GT2_PLD
+  back = square(length, GT2_THICKNESS - GT2_TOOTH_H).translate(0, land)
+  tip = circle(r: GT2_TOOTH_R, segments: 24).translate(
+    GT2_PITCH / 2,
+    land - GT2_TOOTH_H + GT2_TOOTH_R,
+  )
+  tooth = tip.hull(square(2 * GT2_TOOTH_R, 0.01).translate(GT2_PITCH / 2 - GT2_TOOTH_R, land))
+  teeth = tooth.repeat_linear((length / GT2_PITCH).floor, x: GT2_PITCH)
+  (back + teeth).extrude(width).named("GT2 belt, #{width} mm x #{length} mm").material(**RUBBER)
+end
+
+# @doc A closed GT2 belt round two pulleys, for an assembly: the first pulley's axis on the
+#   origin, the second's at x = `distance`, the belt's width up z from z = 0. Drawn as a
+#   plain band from the pulleys' outside diameter out to the belt's back; its teeth are
+#   left out. Its name gives the pitch length, `gt2_belt_length`.
+# @param teeth_a The first pulley's teeth
+# @param teeth_b The second pulley's teeth
+# @param distance Between the axes
+# @param width The belt's width
+# @return A Solid, named `GT2 belt loop, 6 mm x 240 mm`, of rubber
+# @example
+#   gt2_belt_loop(20, 20, 100).translate(z: hub_h + 1.5)
+def gt2_belt_loop(teeth_a, teeth_b, distance, width: 6)
+  length = gt2_belt_length(teeth_a, teeth_b, distance)
+  back = GT2_THICKNESS - GT2_TOOTH_H
+  ra = gt2_outer_diameter(teeth_a) / 2
+  rb = gt2_outer_diameter(teeth_b) / 2
+  outer = band_circle(ra + back).hull(band_circle(rb + back).translate(distance, 0))
+  inner = band_circle(ra).hull(band_circle(rb).translate(distance, 0))
+  (outer - inner)
+    .extrude(width)
+    .named("GT2 belt loop, #{width} mm x #{length.round(1)} mm")
+    .material(**RUBBER)
+end
+
+# A circle for the belt loop, drawn finely, its sides touching the circle of radius `r` so
+# the loop clears a pulley's tips.
+private def band_circle(r)
+  n = segments_for(2 * r)
+  circle(r: r / Math.cosd(180 / n), segments: n)
+end
+
+# A tap-drill hole for a set screw along +x from the axis out through a hub of diameter `d`,
+# at z = 0.
+private def radial_tap(size, d)
+  tap = fastener_spec(size)[:tap]
+  cylinder(d: tap, h: d / 2 + 1, segments: segments_for(tap)).rotate(0, 90, 0)
+end
+
+private def check_teeth(teeth)
+  unless teeth.is_a?(Number) && teeth == teeth.floor && teeth >= 12
+    raise(
+      ArgumentError,
+      "a GT2 pulley has a whole number of teeth, at least 12; got #{teeth.inspect}",
+    )
+  end
+end
+
+export { gt2_pitch_diameter, gt2_outer_diameter, gt2_belt_length, gt2_profile, gt2_pulley, gt2_idler, gt2_belt, gt2_belt_loop }
+
+test("a GT2 pulley's pitch diameter is teeth x pitch / pi, its outline 0.254 inside it") do
+  assert_near(gt2_pitch_diameter(20), 20 * 2 / Math::PI)
+  assert_near(gt2_pitch_diameter(20), 12.732, tolerance: 0.001)
+  assert_near(gt2_outer_diameter(20), 12.224, tolerance: 0.001)
+  outline = gt2_profile(20)
+  r = gt2_outer_diameter(20) / 2
+  assert(outline.contains?([r - 0.05, 0]), "a tooth's land on +x")
+  groove = 180 / 20
+  assert(
+    !outline.contains?([(r - 0.6) * Math.cosd(groove), (r - 0.6) * Math.sind(groove)]),
+    "a groove",
+  )
+  assert(
+    outline.contains?([(r - 0.8) * Math.cosd(groove), (r - 0.8) * Math.sind(groove)]),
+    "below the groove",
+  )
+end
+
+test("a pulley is its stack's height, bored, with its set screw into the bore") do
+  p = gt2_pulley(20)
+  assert_near(p.bbox.size[2], 7 + 2 + 7)
+  assert_near(p.bbox.size[0], gt2_outer_diameter(20) + 4, tolerance: 0.05)
+  assert(!p.contains?([2.4, 0, 12]), "the bore is 5")
+  assert(p.contains?([2.6, 0, 12]), "and no wider")
+  assert(!p.contains?([6, 0, 3.5]), "the set screw's hole")
+  assert_equal(p.genus, 2)
+  assert_equal(gt2_pulley(16, hub_h: 0).genus, 1)
+  refused = begin
+    gt2_profile(8)
+    nil
+  rescue ArgumentError => e
+    e.message
+  end
+  assert_equal(refused, "a GT2 pulley has a whole number of teeth, at least 12; got 8")
+end
+
+test("a belt loop is its pitch length and wraps the pulleys") do
+  assert_near(gt2_belt_length(20, 20, 100), 200 + 20 * 2)
+  assert_near(gt2_belt_length(20, 40, 100), gt2_belt_length(40, 20, 100))
+  loop = gt2_belt_loop(20, 20, 60)
+  assert_near(loop.bbox.size[2], 6)
+  assert_near(loop.bbox.size[1], gt2_outer_diameter(20) + 2 * 0.63, tolerance: 0.05)
+  assert_equal(loop.genus, 1)
+  assert(
+    !loop.intersects?(gt2_idler(teeth: 20).translate(z: -1)),
+    "the idler runs inside it",
+  )
+  belt = gt2_belt(10)
+  assert_near(belt.bbox.size[1], 1.38, tolerance: 0.01)
+  assert_near(belt.bbox.y_max, 0.63 - 0.254, tolerance: 0.01)
+end

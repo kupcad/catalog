@@ -1,0 +1,52 @@
+# @title Catalog: gears
+# @description A planetary set beside a helical pair, a bevel pair at 90° and a worm with its
+#   wheel
+
+import { bevel_gear_pair, gear_distance, helical_gear, herringbone_gear, planetary_set, worm_drive } from "../main.kup"
+
+set = planetary_set(
+  mod: 1.5,
+  sun_teeth: 12,
+  planet_teeth: 12,
+  ring_teeth: 36,
+  planets: 3,
+  thickness: 8,
+  sun_bore: 5,
+)
+planetary = assemble(
+  name: "planetary",
+  parts: [set[:sun], set[:ring], set[:carrier]] + set[:planets],
+)
+
+# A right hand helical gear and its left hand mate, and a herringbone pair beside them
+helical = assemble(name: "helical", parts: [
+  helical_gear(mod: 2, teeth: 20, thickness: 8, hand: :right, bore: 5),
+  helical_gear(mod: 2, teeth: 12, thickness: 8, hand: :left, bore: 5)
+    .rotate(180 / 12.0)
+    .translate(x: gear_distance(2, 20, 12)),
+  herringbone_gear(mod: 2, teeth: 20, thickness: 10, hand: :right, bore: 5).translate(y: 50),
+  herringbone_gear(mod: 2, teeth: 12, thickness: 10, hand: :left, bore: 5)
+    .rotate(180 / 12.0)
+    .translate(gear_distance(2, 20, 12), 50, 0),
+])
+
+pair = bevel_gear_pair(mod: 2, teeth: 15, mate_teeth: 25, bore: 5, mate_bore: 5)
+bevel = assemble(name: "bevel", parts: [pair[:gear], pair[:mate]])
+
+drive = worm_drive(
+  mod: 1.5,
+  wheel_teeth: 24,
+  worm_length: 30,
+  thickness: 8,
+  worm_bore: 4,
+  wheel_bore: 5,
+)
+worm = assemble(name: "worm drive", parts: [drive[:worm], drive[:wheel]])
+
+assemble(name: "gears", parts: [
+  planetary,
+  helical.translate(x: 60),
+  # Lifted to stand on z = 0: the mate's back reaches below the gear's, the worm below the wheel
+  bevel.translate(-10, 90, 4.4),
+  worm.translate(75, 115, 6.1),
+])

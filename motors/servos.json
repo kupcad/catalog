@@ -1,0 +1,5 @@
+{
+  "SG90":   {"x": 22.2, "y": 11.8, "case_h": 22.7, "top_d": 11.8, "top_h": 4,   "height": 31,   "spline_d": 4.8, "shaft_from_end": 5.9, "ear_span": 32.2, "ear_z": 15.9, "ear_t": 2.5, "hole_spacing": 27.8, "hole_rows": 0,  "hole_d": 2,   "screw": "M2", "mass": 9,    "color": "#2f6fdb"},
+  "MG90S":  {"x": 22.8, "y": 12.2, "case_h": 22.7, "top_d": 12.2, "top_h": 3,   "height": 28.5, "spline_d": 4.8, "shaft_from_end": 6.1, "ear_span": 32.2, "ear_z": 15.9, "ear_t": 2.5, "hole_spacing": 27.8, "hole_rows": 0,  "hole_d": 2,   "screw": "M2", "mass": 13.4, "color": "#3a3d42"},
+  "MG996R": {"x": 40.7, "y": 19.7, "case_h": 36.6, "top_d": 13,   "top_h": 2,   "height": 42.9, "spline_d": 5.9, "shaft_from_end": 10,  "ear_span": 54,   "ear_z": 26.6, "ear_t": 2.5, "hole_spacing": 49.5, "hole_rows": 10, "hole_d": 4.5, "screw": "M3", "mass": 55,   "color": "#202225"}
+}

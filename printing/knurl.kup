@@ -1,0 +1,113 @@
+# Knurling for printed knobs and handles: straight ridges along a cylinder, or the diamond
+# pattern of two helical sets crossing. The ridges are V-shaped, `depth` deep, as many round
+# the cylinder as fit at `pitch`; a diamond's run at `angle` to the axis, 30° by default (the
+# common diamond knurl's). The form is a plain V, not a standard's (DIN 82 is the metal
+# one). Printed knurling wants a pitch of 1 mm or more, a few nozzle widths.
+
+import { screw_hole } from "../fasteners/hole.kup"
+import { nut_trap } from "../fasteners/nut.kup"
+import { fastener_spec } from "../fasteners/spec.kup"
+import { segments_for } from "../math.kup"
+
+PLA = { color: "#3a6ea5", density: 1.24 }
+
+# @doc A knurled outline: a circle with V ridges round it, the tips on the diameter, centred.
+# @param d The diameter over the ridges
+# @param pitch The ridges' spacing round the circle
+# @param depth How deep the grooves between them are
+# @return A Sketch
+# @example
+#   knurl_profile(20, 1.5, 0.5).extrude(10)
+def knurl_profile(d, pitch, depth)
+  unless depth > 0 && depth < d / 4
+    raise(ArgumentError, "a knurl's depth must be over 0 and under a quarter of d, got #{depth}")
+  end
+  n = [(Math::PI * d / pitch).round, 6].max
+  points = (0...2 * n).map { |i|
+    r = i.even? ? d / 2 : d / 2 - depth
+    a = i * 180.0 / n
+    [r * Math.cosd(a), r * Math.sind(a)]
+  }
+  polygon(points)
+end
+
+# @doc A knurled cylinder standing on z = 0, its axis on z: a part to add to a knob or to
+#   intersect a handle with.
+# @param d The diameter over the ridges
+# @param h The height
+# @param pattern `:diamond` (the default) or `:straight`
+# @param pitch The ridges' spacing round the cylinder
+# @param depth How deep the grooves are
+# @param angle A diamond's ridges' angle to the axis, in degrees
+# @return A Solid
+# @example
+#   knurled_cylinder(20, 12, pattern: :straight)
+def knurled_cylinder(d, h, pattern: :diamond, pitch: 1.5, depth: 0.5, angle: 30)
+  profile = knurl_profile(d, pitch, depth)
+  if pattern == :straight
+    return profile.extrude(h)
+  end
+  unless pattern == :diamond
+    raise(ArgumentError, "a knurl's pattern must be :diamond or :straight, got #{pattern.inspect}")
+  end
+  unless angle > 0 && angle < 80
+    raise(ArgumentError, "a diamond knurl's angle must be over 0 and under 80, got #{angle}")
+  end
+  twist = h * Math.tand(angle) / (Math::PI * d) * 360
+  # A layer every half millimetre up the height
+  slices = (h / 0.5).ceil * 360 / twist
+  profile.extrude(h, twist: twist, slices: slices) & profile.extrude(
+    h,
+    twist: -twist,
+    slices: slices,
+  )
+end
+
+# @doc A knurled knob standing on z = 0, its axis on z: a knurled body chamfered at the top,
+#   with a trap for a hex nut in its underside and a clearance hole for the screw up through it.
+# @param d The diameter over the knurl
+# @param h The height
+# @param size The screw's metric size, `"M5"`
+# @param pattern `:diamond` or `:straight`, as `knurled_cylinder`
+# @param chamfer The top edge's chamfer
+# @return A Solid, named `M5 knurled knob`
+# @example
+#   knurled_knob(25, 12, size: "M5")
+def knurled_knob(d, h, size: "M5", pattern: :diamond, chamfer: 1.5)
+  nut = fastener_spec(size)
+  if nut[:nut_m] >= h - 1
+    raise(ArgumentError, "a #{size} knob must be more than #{nut[:nut_m] + 1} high, got #{h}")
+  end
+  top = d - 2 * chamfer
+  body = knurled_cylinder(d, h, pattern: pattern) & cylinder(
+    d1: top + 2 * h,
+    d2: top,
+    h: h,
+    segments: segments_for(d),
+  )
+  body = body - screw_hole(size, h) - nut_trap(size).translate(z: -1)
+  body.named("#{size} knurled knob").material(**PLA)
+end
+
+export { knurl_profile, knurled_cylinder, knurled_knob }
+
+test("a knurl's ridges reach the diameter and its grooves the depth") do
+  p = knurl_profile(20, 1.5, 0.5)
+  assert_near(p.bbox.x_max, 10, tolerance: 0.001)
+  assert(p.contains?([9.4, 0]), "a ridge's tip on +x")
+  assert(!p.contains?([9.6 * Math.cosd(180 / 42.0), 9.6 * Math.sind(180 / 42.0)]), "a groove")
+  s = knurled_cylinder(20, 5, pattern: :straight)
+  assert_near(s.bbox.size[2], 5)
+  diamond = knurled_cylinder(20, 5)
+  assert(diamond.volume < s.volume, "the crossing grooves take more")
+  assert(diamond.volume > Math::PI * 9.5 * 9.5 * 5, "and leave the core")
+end
+
+test("a knob takes its nut from below and its screw through") do
+  k = knurled_knob(20, 10, size: "M4")
+  assert_equal(k.genus, 1)
+  assert(!k.contains?([3, 0, 1]), "the nut's trap")
+  assert(k.contains?([3, 0, 5]), "solid above it")
+  assert(!k.contains?([0, 0, 9]), "the screw's hole")
+  assert(!k.contains?([9.9, 0, 9.9]), "the chamfer")
+end

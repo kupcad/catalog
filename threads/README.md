@@ -55,7 +55,8 @@ bottle_cap_pco1881()
 Threads, drawn as a twisted extrusion: the rod's cross section is a cam, its radius rising
 from the root to the crest and back once per start as it goes round, and twisted one pitch
 per turn it is the helix. An ISO metric thread has 60° flanks with the crest cut off at an
-eighth of the pitch and the root at a quarter; a trapezoidal one 30° flanks (`angle: 30`).
+eighth of the pitch and the root at a quarter; a trapezoidal one (`angle: 30`, ISO 2904's
+basic profile) has 30° flanks, half a pitch deep, its crest and root flats equal.
 
 ```kupcad
 import { threaded_rod, threaded_hole, threaded_nut, ... } from "catalog"

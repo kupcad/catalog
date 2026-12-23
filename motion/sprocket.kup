@@ -1,0 +1,148 @@
+# Roller chain sprockets (chain.json). The columns, in millimetres, are ISO 606's for the chain:
+# `pitch` (p), `roller_d` the roller's (or a rollerless chain's bush's) largest diameter (d1),
+# `inner_w` the inner link's width between its plates (b1). The ANSI numbers share the ISO rows
+# of the same chain: 25 is 04C, 35 is 06C (a bush, no roller), 40 is 08A.
+#
+# The tooth form is ISO 606's, simplified: each roller sits in a seat of radius
+# ri = 0.505 d1 + 0.069 ∛d1 (ISO's largest) centred on the pitch circle, d = p / sin(180°/z),
+# and each tooth's flank is an arc of radius p - ri about the neighbouring seat's centre, so
+# a roller swings out of its seat round its neighbour. The tips are cut to the ANSI outside
+# diameter p (0.6 + cot(180°/z)), inside ISO's range, and the tooth is 0.93 b1 thick (0.95 b1
+# over 12.7 mm pitch), ISO's simplex width. The flanks' side chamfers are left out.
+
+import { fastener_spec } from "../fasteners/spec.kup"
+import { segments_for } from "../math.kup"
+import chain from "./chain.json"
+
+STEEL = { color: "#8a8f96", density: 7.85 }
+
+# @doc The table's row for a roller chain.
+# @param size `"08A"`, `"40"` and the rest of `chain_sizes`
+# @return A JsonObject of the row: `pitch`, `roller_d`, `inner_w`
+# @example
+#   chain_spec("40")[:pitch]   # 12.7
+def chain_spec(size)
+  unless size.is_a?(String) && chain.key?(size)
+    raise(ArgumentError, "unknown chain #{size.inspect}; the sizes: #{chain_sizes.join(", ")}")
+  end
+  chain[size]
+end
+
+# @doc The chain sizes the table has, ISO 606's and ANSI's numbers.
+# @return An Array of Strings
+def chain_sizes
+  chain.keys
+end
+
+# @doc A sprocket's pitch diameter, the circle the rollers' centres sit on: p / sin(180°/z).
+# @param size The chain, `"08A"`
+# @param teeth How many teeth
+# @return A Number
+# @example
+#   sprocket_pitch_diameter("40", 20)   # 81.18
+def sprocket_pitch_diameter(size, teeth)
+  chain_spec(size)[:pitch] / Math.sind(180 / teeth)
+end
+
+# @doc A sprocket's outside diameter, across its teeth' tips: p (0.6 + cot(180°/z)).
+# @param size The chain, `"08A"`
+# @param teeth How many teeth
+# @return A Number
+def sprocket_outer_diameter(size, teeth)
+  chain_spec(size)[:pitch] * (0.6 + 1 / Math.tand(180 / teeth))
+end
+
+# @doc A sprocket's toothed outline, centred, a tooth's tip on +x.
+# @param size The chain, `"08A"`
+# @param teeth How many teeth, at least 9
+# @return A Sketch
+# @example
+#   sprocket_profile("25", 15).extrude(2.9)
+def sprocket_profile(size, teeth)
+  unless teeth.is_a?(Number) && teeth == teeth.floor && teeth >= 9
+    raise(ArgumentError, "a sprocket has a whole number of teeth, at least 9; got #{teeth.inspect}")
+  end
+  s = chain_spec(size)
+  p = s[:pitch]
+  ri = 0.505 * s[:roller_d] + 0.069 * Math.cbrt(s[:roller_d])
+  r = sprocket_pitch_diameter(size, teeth) / 2
+  half = 180 / teeth
+  # The seats either side of the tooth on +x, and the tooth between them
+  a = [r * Math.cosd(half), -r * Math.sind(half)]
+  b = [r * Math.cosd(half), r * Math.sind(half)]
+  flank = p - ri
+  fine = segments_for(2 * flank)
+  tooth = circle(r: flank, segments: fine).translate(a[0], a[1]) & circle(r: flank, segments: fine).translate(
+    b[0],
+    b[1],
+  )
+  # Below the point where a flank leaves its seat the outline is the seat's
+  base_r = Math.sqrt(r * r - ri * flank)
+  tip_d = sprocket_outer_diameter(size, teeth)
+  seat = circle(r: ri, segments: segments_for(2 * ri)).translate(b[0], b[1])
+  ((circle(r: base_r, segments: segments_for(2 * r)) + tooth.repeat_polar(teeth)) & circle(
+    d: tip_d,
+    segments: segments_for(tip_d),
+  )) -
+    seat.repeat_polar(teeth)
+end
+
+# @doc A roller chain sprocket standing on z = 0, its axis on z: the toothed plate, ISO's
+#   simplex width for the chain, with a hub below it when `hub_h` is given.
+# @param size The chain, `"08A"`, `"40"`
+# @param teeth How many teeth, at least 9
+# @param bore The shaft's diameter
+# @param hub_d The hub's diameter, at most the root circle's
+# @param hub_h The hub's length below the plate, 0 for a plain plate (and no set screw)
+# @param set_screw The set screw's size, tapped through the hub's wall into the bore
+# @return A Solid, named `08A sprocket, 20T`, of steel
+# @example
+#   sprocket("25", 15, bore: 8, hub_d: 16, hub_h: 8)
+def sprocket(size, teeth, bore: 8, hub_d: 20, hub_h: 0, set_screw: "M4")
+  s = chain_spec(size)
+  width = s[:inner_w] * (s[:pitch] > 12.7 ? 0.95 : 0.93)
+  body = sprocket_profile(size, teeth).extrude(width).translate(z: hub_h)
+  if hub_h > 0
+    body = body + cylinder(d: hub_d, h: hub_h + 0.001, segments: segments_for(hub_d))
+    tap = fastener_spec(set_screw)[:tap]
+    body = body - cylinder(d: tap, h: hub_d / 2 + 1, segments: segments_for(tap))
+      .rotate(0, 90, 0)
+      .translate(z: hub_h / 2)
+  end
+  body = body - cylinder(d: bore, h: hub_h + width + 2, segments: segments_for(bore)).translate(
+    z: -1,
+  )
+  body.named("#{size} sprocket, #{teeth}T").material(**STEEL)
+end
+
+export { chain_spec, chain_sizes, sprocket_pitch_diameter, sprocket_outer_diameter, sprocket_profile, sprocket }
+
+test("a sprocket's pitch circle is p / sin(180/z) and its tips the ANSI diameter") do
+  assert_near(sprocket_pitch_diameter("40", 20), 81.18, tolerance: 0.01)
+  assert_near(sprocket_outer_diameter("40", 20), 87.8, tolerance: 0.05)
+  outline = sprocket_profile("25", 12)
+  assert_near(outline.bbox.x_max, sprocket_outer_diameter("25", 12) / 2, tolerance: 0.01)
+  r = sprocket_pitch_diameter("25", 12) / 2
+  seat = 180 / 12
+  assert(!outline.contains?([r * Math.cosd(seat), r * Math.sind(seat)]), "a roller's seat")
+  root = r - 2
+  assert(outline.contains?([root * Math.cosd(seat), root * Math.sind(seat)]), "below the seat")
+  assert(outline.contains?([r, 0]), "the tooth between")
+end
+
+test("a sprocket is its chain's tooth width, bored, its hub's set screw into the bore") do
+  plain = sprocket("25", 12, bore: 6)
+  assert_near(plain.bbox.size[2], 3.1 * 0.93)
+  assert_equal(plain.genus, 1)
+  assert(!plain.contains?([2.9, 0, 1]), "the bore")
+  hubbed = sprocket("25", 12, bore: 6, hub_d: 12, hub_h: 6)
+  assert_near(hubbed.bbox.size[2], 6 + 3.1 * 0.93)
+  assert_equal(hubbed.genus, 2)
+  refused = begin
+    chain_spec("50")
+    nil
+  rescue ArgumentError => e
+    e.message
+  end
+  assert(refused.start_with?("unknown chain \"50\"; the sizes: 04C, 25"), refused)
+end

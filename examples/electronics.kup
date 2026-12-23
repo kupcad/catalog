@@ -1,0 +1,37 @@
+# @title Catalog: electronics
+# @description An enclosure's wall with a fan behind a honeycomb grille, a USB-C cutout and a
+#   barrel jack, standoffs carrying a Raspberry Pi Pico, and a micro servo dropped into its mount
+
+import { board_outline, board_spec, panel_cutout, standoffs, fan, fan_cutout, servo, servo_cutout } from "../main.kup"
+
+thickness = 3
+fan_at = [30, 40]
+pico_at = [60, 45]
+servo_at = [135, 35]
+
+wall = cube(x: 160, y: 80, z: thickness, round_r: 4).difference([
+  fan_cutout(40, thickness, grille: :hex).translate(fan_at[0], fan_at[1], 0),
+  panel_cutout("usb_c", thickness).translate(80, 15, 0),
+  panel_cutout("barrel_jack", thickness).translate(100, 15, 0),
+  servo_cutout("SG90", thickness).translate(servo_at[0], servo_at[1], 0),
+])
+posts = standoffs("M2", 5, board_spec("raspberry_pi_pico")[:holes]).translate(
+  pico_at[0],
+  pico_at[1],
+  thickness,
+)
+pico = board_outline("raspberry_pi_pico")
+  .extrude(1)
+  .translate(pico_at[0], pico_at[1], thickness + 5)
+  .named("raspberry pi pico")
+  .material(color: "#2e7d32")
+
+assemble(
+  name: "electronics",
+  parts: [
+    (wall + posts).named("wall").material(color: "#e0e0e0", density: 1.24),
+    fan(40).translate(fan_at[0], fan_at[1], thickness),
+    servo("SG90").translate(servo_at[0], servo_at[1], thickness),
+    pico,
+  ],
+)

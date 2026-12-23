@@ -1,0 +1,169 @@
+# Small motors: the N20 micro gear motor and the 28BYJ-48 geared stepper, each as a body for
+# an assembly and the holes a mount plate needs. Both stand as `nema_motor` does: the
+# mounting face on z = 0, the body below it, the output shaft on the z axis going up.
+#
+# N20 (sold as "N20", "GA12-N20", Pololu's "micro metal gearmotor"): a 12 x 10 mm can, round
+# with two flats, a gearbox in front of it 9 mm long at the common ratios (5 mm more or less at
+# others, so it is a parameter), a 15 mm motor, a 3 mm D-shaft 2.5 mm across its flat and
+# 10 mm long, and two M1.6 tapped holes in the gearbox's face 9 mm apart; from Pololu's micro
+# metal gearmotor drawing. The shaft's length varies by seller (9 to 10 mm).
+#
+# 28BYJ-48: a 28 mm can 19 mm high, its two lugs 35 mm apart with 4.2 mm holes and 0.85 mm
+# thick, the output shaft 8 mm off the can's centre, 5 mm across with two flats 3 mm apart on
+# its last 6 mm and 10 mm out from the can, a 9 mm boss 1.5 mm high round it, and the wiring
+# cover's bulge 14.7 wide reaching 17 from the can's centre; from the Kiatronics datasheet and
+# NopSCADlib's model of it.
+
+import { screw_hole } from "../fasteners/hole.kup"
+import { segments_for } from "../math.kup"
+import { slot } from "../shapes/sketch.kup"
+
+N20_WIDTH = 12
+N20_FLATS = 10
+N20_MOTOR_L = 15
+N20_SHAFT_D = 3
+N20_SHAFT_FLAT = 2.5
+N20_SHAFT_L = 10
+N20_SCREW_SPACING = 9
+# ISO 273's normal clearance hole for M1.6, which fasteners/metric.json starts above.
+N20_SCREW_HOLE = 1.8
+
+BYJ_CAN_D = 28
+BYJ_CAN_H = 19
+BYJ_LUG_PITCH = 35
+BYJ_LUG_W = 7
+BYJ_LUG_T = 0.85
+BYJ_LUG_HOLE = 4.2
+BYJ_OFFSET = 8
+BYJ_BOSS_D = 9
+BYJ_BOSS_H = 1.5
+BYJ_SHAFT_D = 5
+BYJ_SHAFT_FLATS = 3
+BYJ_SHAFT_L = 10
+BYJ_FLAT_L = 6
+BYJ_COVER_W = 14.7
+BYJ_COVER_REACH = 17
+BYJ_COVER_H = 16.5
+
+# @doc An N20 micro gear motor's body, for an assembly: the gearbox's face on z = 0, the
+#   gearbox and the motor below it, the D-shaft up the z axis; the can's flats face ±y.
+# @param gearbox_l The gearbox's length, 9 mm at the common ratios
+# @return A Solid, named `N20 gear motor`, of steel
+# @example
+#   n20_motor.translate(z: -plate_thickness)
+def n20_motor(gearbox_l: 9)
+  section = circle(d: N20_WIDTH, segments: segments_for(N20_WIDTH)) & square(
+    N20_WIDTH,
+    N20_FLATS,
+    center: true,
+  )
+  body_l = gearbox_l + N20_MOTOR_L
+  body = section.extrude(body_l).translate(z: -body_l)
+  d_shape = circle(d: N20_SHAFT_D, segments: segments_for(N20_SHAFT_D)) & square(
+    N20_SHAFT_D,
+    N20_SHAFT_FLAT,
+  ).translate(-N20_SHAFT_D / 2, -N20_SHAFT_D / 2)
+  shaft = d_shape.extrude(N20_SHAFT_L)
+  (body + shaft).named("N20 gear motor").material(color: "#b8bcc2", density: 7.85)
+end
+
+# @doc The holes a plate `depth` thick needs for an N20 whose gearbox face is on its
+#   underside: the shaft's hole and the two M1.6 screws' clearance holes 9 mm apart along x,
+#   from z = 0 up, 1 mm past both faces, centred on the shaft.
+# @param depth The plate's thickness
+# @param shaft_hole The shaft's hole, room for a hub on it if it is bigger
+# @return A Solid, to subtract
+# @example
+#   plate - n20_mount_holes(3).translate(15, 10, 0)
+def n20_mount_holes(depth, shaft_hole: 4)
+  centre = cylinder(d: shaft_hole, h: depth + 2, segments: segments_for(shaft_hole))
+  screw = cylinder(d: N20_SCREW_HOLE, h: depth + 2, segments: segments_for(N20_SCREW_HOLE))
+  half = N20_SCREW_SPACING / 2
+  (centre + screw.translate(x: -half) + screw.translate(x: half)).translate(z: -1)
+end
+
+# @doc A 28BYJ-48 geared stepper's body, for an assembly: the can's top and its lugs on
+#   z = 0 (the lugs' top face), the can below, the boss and the shaft up the z axis; the can's
+#   centre is 8 mm along -y from the shaft, the lugs run along x.
+# @return A Solid, named `28BYJ-48 stepper`
+# @example
+#   byj48_stepper.translate(z: -plate_thickness)
+def byj48_stepper
+  cy = -BYJ_OFFSET
+  can = cylinder(d: BYJ_CAN_D, h: BYJ_CAN_H, segments: segments_for(BYJ_CAN_D)).translate(
+    0,
+    cy,
+    -BYJ_CAN_H,
+  )
+  lug_hole = circle(d: BYJ_LUG_HOLE, segments: segments_for(BYJ_LUG_HOLE))
+  lug = (slot(BYJ_LUG_PITCH + BYJ_LUG_W, BYJ_LUG_W) - lug_hole.translate(x: -BYJ_LUG_PITCH / 2) - lug_hole
+    .translate(x: BYJ_LUG_PITCH / 2))
+    .extrude(BYJ_LUG_T).translate(0, cy, -BYJ_LUG_T)
+  cover = cube(x: BYJ_COVER_W, y: BYJ_COVER_REACH, z: BYJ_COVER_H).translate(
+    -BYJ_COVER_W / 2,
+    cy - BYJ_COVER_REACH,
+    -BYJ_CAN_H,
+  )
+  boss = cylinder(d: BYJ_BOSS_D, h: BYJ_BOSS_H, segments: segments_for(BYJ_BOSS_D))
+  round_part = cylinder(
+    d: BYJ_SHAFT_D,
+    h: BYJ_SHAFT_L - BYJ_FLAT_L,
+    segments: segments_for(BYJ_SHAFT_D),
+  )
+  flatted = (circle(d: BYJ_SHAFT_D, segments: segments_for(BYJ_SHAFT_D)) & square(
+    BYJ_SHAFT_D,
+    BYJ_SHAFT_FLATS,
+    center: true,
+  ))
+    .extrude(BYJ_FLAT_L).translate(z: BYJ_SHAFT_L - BYJ_FLAT_L)
+  (can + lug + cover + boss + round_part + flatted)
+    .named("28BYJ-48 stepper")
+    .material(color: "#9aa0a6", density: 3.5)
+end
+
+# @doc The holes a plate `depth` thick needs for a 28BYJ-48 whose lugs are on its underside:
+#   the boss's hole round the shaft and the two lugs' screw holes 35 mm apart along x through
+#   the can's centre (8 mm along -y), from z = 0 up, 1 mm past both faces, centred on the
+#   shaft.
+# @param depth The plate's thickness
+# @param screw The lugs' screws, M3 by default (the lugs' 4.2 mm holes take M4 too)
+# @param fit The screw holes' clearance, as `screw_hole`
+# @param clearance Added to the boss's diameter
+# @return A Solid, to subtract
+# @example
+#   plate - byj48_mount_holes(4).translate(30, 25, 0)
+def byj48_mount_holes(depth, screw: "M3", fit: :normal, clearance: 0.5)
+  boss_d = BYJ_BOSS_D + clearance
+  boss = cylinder(d: boss_d, h: depth + 2, segments: segments_for(boss_d)).translate(z: -1)
+  hole = screw_hole(screw, depth, fit: fit)
+  half = BYJ_LUG_PITCH / 2
+  boss + hole.translate(-half, -BYJ_OFFSET, 0) + hole.translate(half, -BYJ_OFFSET, 0)
+end
+
+export { n20_motor, n20_mount_holes, byj48_stepper, byj48_mount_holes }
+
+test("an N20 is 12 by 10, its gearbox face on z = 0 and its D-shaft up") do
+  m = n20_motor
+  assert_near(m.bbox.size[0], 12, tolerance: 0.02)
+  assert_near(m.bbox.size[1], 10, tolerance: 0.02)
+  assert_near(m.bbox.z_min, -24)
+  assert_near(m.bbox.z_max, 10)
+  assert(m.contains?([0, 0.9, 5]) && !m.contains?([0, 1.2, 5]), "the shaft's flat")
+  assert_near(n20_motor(gearbox_l: 14).bbox.z_min, -29)
+  plate = cube(x: 20, y: 14, z: 3).translate(-10, -7, 0) - n20_mount_holes(3)
+  assert_equal(plate.genus, 3)
+  assert(!plate.contains?([4.5, 0, 1.5]), "a screw hole")
+end
+
+test("a 28BYJ-48's lugs are 35 apart, its shaft 8 off the can and its holes match") do
+  m = byj48_stepper
+  assert_near(m.bbox.size[0], 42, tolerance: 0.05)
+  assert_near(m.bbox.z_min, -19)
+  assert_near(m.bbox.z_max, 10)
+  assert(m.contains?([0, -8, -10]), "the can's centre")
+  assert(!m.contains?([17.5, -8, -0.4]), "a lug's hole")
+  plate = cube(x: 50, y: 40, z: 3).translate(-25, -25, 0) - byj48_mount_holes(3)
+  assert_equal(plate.genus, 3)
+  assert(!byj48_stepper.intersects?(plate), "the boss passes its hole")
+  assert(!plate.contains?([17.5, -8, 1.5]), "a lug's screw hole")
+end

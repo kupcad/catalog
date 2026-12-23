@@ -1,0 +1,14 @@
+{
+  "MGN7":  {"rail_w": 7,  "rail_h": 4.8, "pitch": 15, "end": 5,   "hole_d": 2.4, "cbore_d": 4.2, "cbore_h": 2.3, "screw": "M2",
+            "block_w": 17, "block_h": 8,  "gap": 1.5, "hole_b": 12, "block_screw": "M2", "thread_l": 2.5,
+            "c": {"length": 22.5, "hole_c": 8},  "h": {"length": 30.8, "hole_c": 13}},
+  "MGN9":  {"rail_w": 9,  "rail_h": 6.5, "pitch": 20, "end": 7.5, "hole_d": 3.5, "cbore_d": 6,   "cbore_h": 3.5, "screw": "M3",
+            "block_w": 20, "block_h": 10, "gap": 2,   "hole_b": 15, "block_screw": "M3", "thread_l": 3,
+            "c": {"length": 28.9, "hole_c": 10}, "h": {"length": 39.9, "hole_c": 16}},
+  "MGN12": {"rail_w": 12, "rail_h": 8,   "pitch": 25, "end": 10,  "hole_d": 3.5, "cbore_d": 6,   "cbore_h": 4.5, "screw": "M3",
+            "block_w": 27, "block_h": 13, "gap": 3,   "hole_b": 20, "block_screw": "M3", "thread_l": 3.5,
+            "c": {"length": 34.7, "hole_c": 15}, "h": {"length": 45.4, "hole_c": 20}},
+  "MGN15": {"rail_w": 15, "rail_h": 10,  "pitch": 40, "end": 15,  "hole_d": 3.5, "cbore_d": 6,   "cbore_h": 4.5, "screw": "M3",
+            "block_w": 32, "block_h": 16, "gap": 4,   "hole_b": 25, "block_screw": "M3", "thread_l": 4,
+            "c": {"length": 42.1, "hole_c": 20}, "h": {"length": 58.8, "hole_c": 25}}
+}

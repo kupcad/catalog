@@ -1,0 +1,241 @@
+# Pipes and fittings: pipes by outer diameter and wall, elbows, tees, flanges and hose barbs.
+#
+# Flanges (flanges.json): EN 1092-1, PN16, DN15 to DN50, the sizes whose PN16 drilling is
+# four holes. The columns, in millimetres: `pipe_od` the steel pipe's outside (ISO 4200 / EN
+# 10220), `d` the flange's outside, `k` the bolt circle, `holes` and `hole_d` the bolt holes,
+# `bolt` their size. A flange's thickness depends on its type and material: give the one in
+# hand (16 mm by default); the bore is the pipe's outside plus 0.5 mm, a slip-on fit.
+#
+# Elbows bend on a radius of 1.5 times the pipe's outside by default, the long-radius elbow of
+# ASME B16.9 and EN 10253; 1 for a short radius. Hose barbs follow no standard: the barbs'
+# ridges are 15 % over the hose's bore and the shank between them the bore itself, the usual
+# rule for a push-on hose; clamp it for any pressure.
+
+import { fastener_spec } from "../fasteners/spec.kup"
+import { segments_for } from "../math.kup"
+import { ring } from "../shapes/sketch.kup"
+import { tube } from "../shapes/solid.kup"
+import { threaded_rod } from "../threads/thread.kup"
+import flanges from "./flanges.json"
+
+PVC = { color: "#8c9399", density: 1.4 }
+STEEL = { color: "#9aa0a6", density: 7.85 }
+BRASS = { color: "#c9a240", density: 8.5 }
+
+# @doc A flange's row: `pipe_od`, `d`, `k`, `holes`, `hole_d` and `bolt`.
+# @param dn `"DN25"` and the rest of `flange_sizes`
+# @return A JsonObject of the row
+# @example
+#   flange_spec("DN25")[:k]   # 85
+def flange_spec(dn)
+  unless dn.is_a?(String) && flanges.key?(dn)
+    raise(ArgumentError, "unknown flange #{dn.inspect}; the sizes: #{flange_sizes.join(", ")}")
+  end
+  flanges[dn]
+end
+
+# @doc The flange sizes the table has, EN 1092-1 PN16.
+# @return An Array of Strings
+def flange_sizes
+  flanges.keys
+end
+
+# @doc A straight pipe standing on z = 0, its axis on z.
+# @param od The outer diameter
+# @param wall The wall's thickness
+# @param length The length
+# @return A Solid, named `pipe 20x2x100`, of PVC
+# @example
+#   pipe(20, 2, 100)
+def pipe(od, wall, length)
+  check_wall(od, wall)
+  tube(od: od, id: od - 2 * wall, h: length)
+    .named("pipe #{od}x#{wall}x#{length}")
+    .material(**PVC)
+end
+
+# @doc A pipe elbow: one end on z = 0 centred on the origin, facing down, the pipe rising and
+#   bending toward +x through `angle`, about an axis along y. A 90° elbow's other end is
+#   centred at (bend_r, 0, bend_r), facing +x; in general at (r (1 - cos a), 0, r sin a).
+# @param od The outer diameter
+# @param wall The wall's thickness
+# @param angle How far it bends, in degrees: 90 or 45 most often
+# @param bend_r The bend's radius to the pipe's axis, 1.5 × od when left out
+# @return A Solid, named `elbow 20x2 90°`, of PVC
+# @example
+#   pipe_elbow(20, 2, angle: 45)
+def pipe_elbow(od, wall, angle: 90, bend_r: nil)
+  check_wall(od, wall)
+  r = bend_r || 1.5 * od
+  unless r > od / 2
+    raise(ArgumentError, "an elbow's bend radius must be more than half its od, got #{r}")
+  end
+  unless angle > 0 && angle <= 180
+    raise(ArgumentError, "an elbow's angle must be over 0 and at most 180, got #{angle}")
+  end
+  ring(od: od, id: od - 2 * wall)
+    .translate(x: r)
+    .revolve(angle, segments: segments_for(2 * r + od))
+    .rotate(90, 0, 0)
+    .translate(x: -r)
+    .mirror(1, 0, 0)
+    .named("elbow #{od}x#{wall} #{angle}°")
+    .material(**PVC)
+end
+
+# @doc A pipe tee: the run standing on z = 0 along z, `length` long, the branch along +x from
+#   its middle, reaching `length / 2` from the run's axis.
+# @param od The outer diameter
+# @param wall The wall's thickness
+# @param length The run's length, 3 × od when left out
+# @return A Solid, named `tee 20x2`, of PVC
+# @example
+#   pipe_tee(20, 2)
+def pipe_tee(od, wall, length: nil)
+  check_wall(od, wall)
+  l = length || 3 * od
+  id = od - 2 * wall
+  n = segments_for(od)
+  branch = ->(d, extra) {
+    cylinder(d: d, h: l / 2 + extra, segments: n).rotate(0, 90, 0).translate(z: l / 2)
+  }
+  outer = cylinder(d: od, h: l, segments: n) + branch.call(od, 0)
+  bore = cylinder(d: id, h: l + 2, segments: n).translate(z: -1) + branch.call(id, 1)
+  (outer - bore).named("tee #{od}x#{wall}").material(**PVC)
+end
+
+# @doc A plate flange (EN 1092-1 PN16) standing on z = 0, its axis on z: the disc, its bore
+#   for the pipe and its bolt holes on the bolt circle, straddling the axes (none on +x), as
+#   flanges are fitted.
+# @param dn The size, `"DN25"`
+# @param thickness The flange's thickness
+# @param bore The bore, the pipe's outside plus 0.5 when left out
+# @return A Solid, named `DN25 PN16 flange`, of steel
+# @example
+#   pipe_flange("DN25")
+def pipe_flange(dn, thickness: 16, bore: nil)
+  s = flange_spec(dn)
+  b = bore || s[:pipe_od] + 0.5
+  disc = cylinder(d: s[:d], h: thickness, segments: segments_for(s[:d]))
+  hole = cylinder(d: s[:hole_d], h: thickness + 2, segments: segments_for(s[:hole_d])).translate(
+    s[:k] / 2,
+    0,
+    -1,
+  )
+  holes = hole.rotate(180 / s[:holes]).repeat_polar(s[:holes])
+  disc = disc - cylinder(d: b, h: thickness + 2, segments: segments_for(b)).translate(z: -1)
+  (disc - holes).named("#{dn} PN16 flange").material(**STEEL)
+end
+
+# @doc A hose barb standing on z = 0, its axis on z: a base to fix it by (plain, to glue into
+#   a pipe or a socket, or threaded), a collar, and the barbs up to the tip, bored through.
+# @param hose_id The hose's inner diameter
+# @param barbs How many barbs
+# @param thread The base's metric thread, its major diameter (ISO coarse pitch), or nil for
+#   a plain base
+# @param base_d A plain base's diameter, the hose's when left out
+# @param base_l The base's length; a thread's lead-in is at its free end, z = 0
+# @param bore The bore through it, half the hose's inner diameter when left out
+# @return A Solid, named `hose barb 8`, of brass
+# @example
+#   hose_barb(8, thread: 10)
+def hose_barb(hose_id, barbs: 3, thread: nil, base_d: nil, base_l: 8, bore: nil)
+  unless barbs >= 1
+    raise(ArgumentError, "a hose barb needs at least one barb, got #{barbs}")
+  end
+  b = bore || hose_id / 2
+  d = thread || base_d || hose_id
+  inner = thread.nil? ? d : d - 1.23 * fastener_pitch(thread)
+  unless b < hose_id && b < inner
+    raise(
+      ArgumentError,
+      "a hose barb's bore #{b} must be under the hose's #{hose_id} and the base's #{inner}",
+    )
+  end
+  ridge = hose_id * 1.15
+  length = [hose_id * 0.6, 3].max
+  base = thread.nil? ? cylinder(d: d, h: base_l, segments: segments_for(d)) : threaded_rod(
+    d,
+    base_l,
+  )
+    .rotate(180, 0, 0)
+    .translate(z: base_l)
+  collar_d = [d, ridge].max + 3
+  collar = thread.nil? ? cylinder(d: collar_d, h: 2, segments: segments_for(collar_d)) : cylinder(
+    d: collar_d / Math.cosd(30),
+    h: 4,
+    sides: 6,
+  )
+  collar_h = thread.nil? ? 2 : 4
+  top = base_l + collar_h
+  cones = (0...barbs).map { |i|
+    cylinder(d1: ridge, d2: hose_id * 0.95, h: length, segments: segments_for(ridge)).translate(
+      z: top + i * length,
+    )
+  }
+  shank = cylinder(d: hose_id * 0.95, h: barbs * length, segments: segments_for(hose_id)).translate(
+    z: top,
+  )
+  body = union([base, collar.translate(z: base_l), shank] + cones)
+  hole = cylinder(d: b, h: top + barbs * length + 2, segments: segments_for(b)).translate(z: -1)
+  (body - hole).named("hose barb #{hose_id}").material(**BRASS)
+end
+
+private def check_wall(od, wall)
+  unless wall > 0 && 2 * wall < od
+    raise(
+      ArgumentError,
+      "a pipe's wall must be over 0 and under half its od, got #{wall} for #{od}",
+    )
+  end
+end
+
+# ISO 261's coarse pitch for a metric size the fastener table has, else 1.5 mm, as fine
+# pipe threads.
+private def fastener_pitch(d)
+  begin
+    fastener_spec("M#{d}")[:pitch]
+  rescue ArgumentError
+    1.5
+  end
+end
+
+export { flange_spec, flange_sizes, pipe, pipe_elbow, pipe_tee, pipe_flange, hose_barb }
+
+test("a pipe, an elbow and a tee are open through") do
+  assert_equal(pipe(20, 2, 30).genus, 1)
+  e = pipe_elbow(20, 2)
+  assert_equal(e.genus, 1)
+  assert_near(e.bbox.x_min, -10, tolerance: 0.05)
+  assert_near(e.bbox.x_max, 30, tolerance: 0.05)
+  assert_near(e.bbox.z_min, 0, tolerance: 0.05)
+  assert_near(e.bbox.z_max, 40, tolerance: 0.05)
+  assert(!e.contains?([30, 0, 30]), "the far end's bore, facing +x")
+  t = pipe_tee(20, 2)
+  assert_equal(t.genus, 2)
+  assert_near(t.bbox.x_max, 30, tolerance: 0.05)
+end
+
+test("a PN16 flange is drilled on its bolt circle") do
+  f = pipe_flange("DN25")
+  assert_near(f.bbox.size[0], 115, tolerance: 0.1)
+  assert_equal(f.genus, 5)
+  a = 45
+  assert(!f.contains?([42.5 * Math.cosd(a), 42.5 * Math.sind(a), 8]), "a bolt hole")
+  refused = begin
+    flange_spec("DN65")
+    nil
+  rescue ArgumentError => e
+    e.message
+  end
+  assert(refused.start_with?("unknown flange \"DN65\"; the sizes: DN15"), refused)
+end
+
+test("a hose barb's ridges are over the hose's bore and it is bored through") do
+  h = hose_barb(8, barbs: 2)
+  assert_equal(h.genus, 1)
+  assert_near(h.bbox.size[2], 8 + 2 + 2 * 4.8, tolerance: 0.01)
+  assert(h.contains?([4.5, 0, 10.1]), "a ridge, 9.2 across")
+  assert(!h.contains?([1.9, 0, 15]), "the bore, half the hose's")
+  assert(hose_barb(8, thread: 10).bbox.size[0] > 10, "a threaded base and its hex")
+end
