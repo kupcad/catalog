@@ -87,8 +87,8 @@ test("a size is looked up by its name in either table, and an unknown one is ref
   rescue ArgumentError => e
     e.message
   end
-  assert(refused.starts_with?("unknown size \"M9\"; the sizes: M2, M2.5, M3"), refused)
-  assert(refused.ends_with?("1/4-20, 5/16-18, 3/8-16"), refused)
+  assert(refused.start_with?("unknown size \"M9\"; the sizes: M2, M2.5, M3"), refused)
+  assert(refused.end_with?("1/4-20, 5/16-18, 3/8-16"), refused)
 end
 
 test("a column the table lacks for a size is refused by name") do

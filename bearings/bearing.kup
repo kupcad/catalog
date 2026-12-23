@@ -148,5 +148,5 @@ test("a linear bearing's housing holds it with screw holes through its flanges")
   rescue ArgumentError => e
     e.message
   end
-  assert(refused.starts_with?("unknown bearing \"609\"; the codes: 623"), refused)
+  assert(refused.start_with?("unknown bearing \"609\"; the codes: 623"), refused)
 end
