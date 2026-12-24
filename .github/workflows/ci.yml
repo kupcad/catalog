@@ -6,7 +6,7 @@ on:
   pull_request:
 
 env:
-  KUPCAD_VERSION: 0.1.19
+  KUPCAD_VERSION: 0.1.20
 
 jobs:
   test:
